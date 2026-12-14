@@ -1882,8 +1882,18 @@ button {
   border-radius: 10px;
   background: rgba(12, 12, 16, 0.72);
   border: 1px solid var(--border);
-  opacity: 0.48;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.56;
   text-align: center;
+  transition: opacity 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.milestone-badge:hover {
+  opacity: 0.92;
+  border-color: var(--flame-color);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .milestone-badge.is-unlocked {
@@ -1924,28 +1934,11 @@ button {
   background: var(--surface-2);
   display: grid;
   place-items: center;
-  animation: petFloat 2.8s ease-in-out infinite;
-  transition: transform 0.14s ease, border-color 0.2s ease;
+  transition: border-color 0.2s ease;
 }
 
 .pet-avatar-btn:hover {
   border-color: var(--flame-color);
-}
-
-.pet-avatar-btn.is-bouncing {
-  animation: petBounce 0.48s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes petFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-
-@keyframes petBounce {
-  0% { transform: scale(1); }
-  35% { transform: scale(1.16) rotate(-5deg); }
-  70% { transform: scale(0.95) rotate(4deg); }
-  100% { transform: scale(1); }
 }
 
 .pet-info {
@@ -2484,8 +2477,8 @@ button {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent-glow);
+  background: var(--spark-color, var(--accent));
+  box-shadow: 0 0 10px var(--spark-color, var(--accent-glow));
   animation: sparkFly 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -2561,6 +2554,164 @@ button {
     font-size: 0.68rem;
     padding: 6px 2px;
   }
+}
+
+/* Full-Screen TikTok-Style Milestone Celebration Overlay */
+.milestone-overlay {
+  --milestone-color: #ff4d00;
+  --milestone-core: #ffd166;
+  --milestone-glow: rgba(255, 77, 0, 0.55);
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 42%, var(--milestone-glow), rgba(9, 9, 11, 0.94) 64%);
+  backdrop-filter: blur(10px);
+  animation: milestoneOverlayIn 0.32s ease forwards;
+}
+
+.milestone-overlay[hidden] {
+  display: none;
+}
+
+.milestone-stage {
+  position: relative;
+  width: min(100%, 380px);
+  padding: 32px 24px 26px;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 15, 20, 0.92);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.72),
+    0 0 48px var(--milestone-glow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  overflow: hidden;
+  animation: milestoneCardPop 0.52s cubic-bezier(0.18, 1.28, 0.32, 1) forwards;
+}
+
+.milestone-ring {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  width: 112px;
+  height: 112px;
+  margin-left: -56px;
+  margin-top: -56px;
+  border-radius: 50%;
+  border: 2px solid var(--milestone-color);
+  opacity: 0;
+  pointer-events: none;
+  animation: milestoneShockwave 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.milestone-ring--delayed {
+  animation-delay: 0.75s;
+}
+
+.milestone-emblem {
+  position: relative;
+  z-index: 1;
+  width: 96px;
+  height: 96px;
+  border-radius: 28px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 34px var(--milestone-glow);
+  animation: milestoneFlameBeat 1.25s ease-in-out infinite;
+}
+
+.milestone-flame-svg {
+  width: 62px;
+  height: 62px;
+  filter: drop-shadow(0 0 16px var(--milestone-glow));
+}
+
+.milestone-flame-outer {
+  fill: var(--milestone-color);
+}
+
+.milestone-flame-inner {
+  fill: var(--milestone-core);
+}
+
+.milestone-days-chip {
+  position: relative;
+  z-index: 1;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: #09090b;
+  background: var(--milestone-color);
+  box-shadow: 0 0 18px var(--milestone-glow);
+}
+
+.milestone-stage h2 {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 1.48rem;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+
+.milestone-tier-pill {
+  position: relative;
+  z-index: 1;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--milestone-color);
+  color: var(--milestone-core);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.milestone-stage p {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 6px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.milestone-stage .btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
+@keyframes milestoneOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes milestoneCardPop {
+  0% { opacity: 0; transform: scale(0.76) translateY(20px); }
+  70% { opacity: 1; transform: scale(1.03) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes milestoneShockwave {
+  0% { transform: scale(0.72); opacity: 0.85; }
+  100% { transform: scale(2.45); opacity: 0; }
+}
+
+@keyframes milestoneFlameBeat {
+  0%, 100% { transform: scale(1) rotate(-1deg); }
+  50% { transform: scale(1.09) rotate(1.5deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

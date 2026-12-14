@@ -601,7 +601,7 @@
       <!-- TikTok Flame Milestone Ladder (3d -> 10d -> 30d -> 100d) -->
       <div class="milestone-block">
         <div class="milestone-head">
-          <span class="sub-heading">Flame Evolutions</span>
+          <span class="sub-heading">Flame Evolutions · Tap to preview</span>
           <strong id="streak-milestone-label">0 / 3 days</strong>
         </div>
         <div class="milestone-track">
@@ -682,6 +682,25 @@
       </div>
 
       <button type="button" class="btn btn-secondary btn-sm btn-full" id="copy-wrapped-btn">Copy Summary for Discord</button>
+    </div>
+  </div>
+
+  <!-- Full-Screen TikTok-Style Streak Milestone Celebration -->
+  <div class="milestone-overlay" id="milestone-overlay" role="dialog" aria-modal="true" aria-labelledby="milestone-title" hidden>
+    <div class="milestone-stage" id="milestone-stage">
+      <div class="milestone-ring" aria-hidden="true"></div>
+      <div class="milestone-ring milestone-ring--delayed" aria-hidden="true"></div>
+      <div class="milestone-emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="milestone-flame-svg">
+          <path class="milestone-flame-outer" d="M12 2c.7 3.2-.5 5.2-2.1 7-.9 1-1.6 2-1.6 3.5a3.7 3.7 0 0 0 7.4 0c0-1.9-1-3.3-2.1-4.8.7 1.3.4 2.5-.5 3.2 0-2.5-.8-5.1-1.1-8.9Zm-1.2 4.6C8.1 8.5 6 11.4 6 14.5a6 6 0 0 0 12 0c0-2.9-1.5-5.5-3.8-7.4.5 1.8.1 3.4-.9 4.5.3-1.9-.6-3.7-2.5-5Z" />
+          <path class="milestone-flame-inner" d="M12 10.2c-1.4 1.3-2.2 2.7-2.2 4.3a2.2 2.2 0 0 0 4.4 0c0-1.4-.8-2.8-2.2-4.3Z" />
+        </svg>
+      </div>
+      <span class="milestone-days-chip" id="milestone-days-chip">3 DAYS</span>
+      <h2 id="milestone-title">3-Day Spark Ignited!</h2>
+      <span class="milestone-tier-pill" id="milestone-badge">Ember Orange Flame</span>
+      <p id="milestone-subtitle">Three straight shift-days protected.</p>
+      <button type="button" class="btn btn-primary" id="close-milestone-btn">Keep Grinding</button>
     </div>
   </div>
 

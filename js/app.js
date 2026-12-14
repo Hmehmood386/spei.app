@@ -7,6 +7,7 @@ import {
   formatHHMM,
   formatTimeRange,
   getCutoffReminderStatus,
+  getMilestoneCelebration,
   getPetStage,
   getRecentMomentumDays,
   getShiftCountdownStatus,
@@ -23,7 +24,7 @@ import {
   saveState,
   validateAndParseImport
 } from './storage.js';
-import { CountdownTimer, playCompletionChime } from './timer.js';
+import { CountdownTimer, playCompletionChime, playMilestoneFanfare } from './timer.js';
 import {
   formatCurrentHHMM,
   getNotificationPermission,
@@ -220,6 +221,13 @@ const el = {
   wrappedStepLabel: document.getElementById('wrapped-step-label'),
   wrappedNextBtn: document.getElementById('wrapped-next-btn'),
   copyWrappedBtn: document.getElementById('copy-wrapped-btn'),
+  milestoneOverlay: document.getElementById('milestone-overlay'),
+  milestoneStage: document.getElementById('milestone-stage'),
+  milestoneDaysChip: document.getElementById('milestone-days-chip'),
+  milestoneTitle: document.getElementById('milestone-title'),
+  milestoneBadge: document.getElementById('milestone-badge'),
+  milestoneSubtitle: document.getElementById('milestone-subtitle'),
+  closeMilestoneBtn: document.getElementById('close-milestone-btn'),
   sparkLayer: document.getElementById('spark-layer'),
 
   toastRegion: document.getElementById('toast-region')
@@ -381,23 +389,58 @@ function syncTimerToActiveGoal(forceDuration = false) {
   persistTimerSnapshot(timer.getSnapshot());
 }
 
-function triggerEmberBurst(originEl) {
+function triggerEmberBurst(originEl, count = 14, color = null) {
   if (!originEl || !el.sparkLayer) return;
   const rect = originEl.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
 
-  for (let i = 0; i < 14; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const spark = document.createElement('span');
     spark.className = 'spark-particle';
-    const angle = (Math.PI * 2 * i) / 14 + (Math.random() * 0.35 - 0.17);
-    const dist = 34 + Math.random() * 52;
+    if (color) {
+      spark.style.setProperty('--spark-color', color);
+    }
+    const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.35 - 0.17);
+    const dist = 34 + Math.random() * (count > 14 ? 86 : 52);
     spark.style.left = `${cx}px`;
     spark.style.top = `${cy}px`;
     spark.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
     spark.style.setProperty('--dy', `${Math.sin(angle) * dist - 14}px`);
     el.sparkLayer.appendChild(spark);
     setTimeout(() => spark.remove(), 820);
+  }
+}
+
+function showMilestoneCelebration(days, isPreview = false) {
+  const milestone = getMilestoneCelebration(days);
+  if (!milestone || !el.milestoneOverlay) return;
+
+  el.milestoneOverlay.style.setProperty('--milestone-color', milestone.flameColor);
+  el.milestoneOverlay.style.setProperty('--milestone-core', milestone.coreColor);
+  el.milestoneOverlay.style.setProperty('--milestone-glow', milestone.glowColor);
+  el.milestoneDaysChip.textContent = `${milestone.days} DAYS${isPreview ? ' · PREVIEW' : ''}`;
+  el.milestoneTitle.textContent = milestone.title;
+  el.milestoneBadge.textContent = milestone.badge;
+  el.milestoneSubtitle.textContent = milestone.subtitle;
+  el.closeMilestoneBtn.textContent = isPreview ? 'Close Preview' : 'Keep Grinding';
+
+  el.milestoneOverlay.hidden = false;
+  if (el.milestoneStage) {
+    el.milestoneStage.style.animation = 'none';
+    void el.milestoneStage.offsetWidth;
+    el.milestoneStage.style.animation = '';
+  }
+
+  triggerEmberBurst(el.milestoneStage || el.milestoneOverlay, 28, milestone.flameColor);
+  if (state.settings.soundEnabled) {
+    playMilestoneFanfare();
+  }
+}
+
+function closeMilestoneCelebration() {
+  if (el.milestoneOverlay) {
+    el.milestoneOverlay.hidden = true;
   }
 }
 
@@ -434,6 +477,7 @@ function setThemeColor(themeKey, notify = false) {
 
 function completeGoal(goalId, sourceLabel = 'Marked done') {
   const cycle = getCycle();
+  const prevStreak = calculateStreak(state.dailyHistory, cycle.effectiveDateKey, state.bestStreak).currentStreak;
   const dayRecord = getDayRecord(cycle.effectiveDateKey);
   const existing = dayRecord.statuses[goalId];
   const isMvw = existing && existing.status === 'mvw_active';
@@ -479,6 +523,10 @@ function completeGoal(goalId, sourceLabel = 'Marked done') {
     el.streakCardBtn.classList.add('is-popping');
     triggerEmberBurst(el.streakCardBtn);
     setTimeout(() => el.streakCardBtn.classList.remove('is-popping'), 600);
+  }
+
+  if (streak.currentStreak > prevStreak && getMilestoneCelebration(streak.currentStreak)) {
+    showMilestoneCelebration(streak.currentStreak, false);
   }
 }
 
@@ -576,7 +624,24 @@ function renderHeader(cycle, streak) {
 function renderCountdownAndAlerts(cycle) {
   const pending = getPendingGoals(cycle);
   const now = new Date();
-  const status = getShiftCountdownStatus(now, state.settings, cycle.dayType, pending.length);
+  const { goal: activeGoal } = getActiveFocusGoal(cycle);
+  const activeGoalSummary = activeGoal
+    ? {
+        id: activeGoal.id,
+        title: activeGoal.title,
+        tag: activeGoal.tag,
+        targetMinutes: getTargetMinutesForGoal(activeGoal, cycle)
+      }
+    : null;
+  const routineBlocks = state.routine?.[cycle.dayType] || [];
+  const status = getShiftCountdownStatus(
+    now,
+    state.settings,
+    cycle.dayType,
+    pending.length,
+    activeGoalSummary,
+    routineBlocks
+  );
 
   el.countdownPhaseBadge.textContent = status.badge;
   el.countdownText.textContent = status.text;
@@ -1081,10 +1146,15 @@ function renderStreakModal() {
   el.streakMilestones.innerHTML = '';
   for (const m of FLAME_MILESTONES) {
     const unlocked = streak.currentStreak >= m.days;
-    const badge = document.createElement('div');
+    const badge = document.createElement('button');
+    badge.type = 'button';
     badge.className = `milestone-badge${unlocked ? ' is-unlocked' : ''}`;
     badge.style.setProperty('--stage-color', m.color);
+    badge.setAttribute('aria-label', `Preview ${m.days}-day ${m.name} flame animation`);
     badge.innerHTML = `<span class="milestone-badge-days">${m.days}d</span><span class="milestone-badge-name">${m.name}</span>`;
+    badge.addEventListener('click', () => {
+      showMilestoneCelebration(m.days, true);
+    });
     el.streakMilestones.appendChild(badge);
   }
 
@@ -1422,12 +1492,16 @@ function bindEvents() {
   el.streakPetBtn.addEventListener('click', () => {
     streakQuoteIndex = (streakQuoteIndex + 1) % STREAK_QUOTES.length;
     el.streakQuote.textContent = `${state.petName || 'Byte'}: "${STREAK_QUOTES[streakQuoteIndex]}"`;
-    el.streakPetBtn.classList.remove('is-bouncing');
-    void el.streakPetBtn.offsetWidth;
-    el.streakPetBtn.classList.add('is-bouncing');
-    triggerEmberBurst(el.streakPetBtn);
-    setTimeout(() => el.streakPetBtn.classList.remove('is-bouncing'), 500);
   });
+
+  if (el.closeMilestoneBtn) {
+    el.closeMilestoneBtn.addEventListener('click', closeMilestoneCelebration);
+  }
+  if (el.milestoneOverlay) {
+    el.milestoneOverlay.addEventListener('click', (event) => {
+      if (event.target === el.milestoneOverlay) closeMilestoneCelebration();
+    });
+  }
 
   el.renamePetBtn.addEventListener('click', () => {
     const isHidden = el.petRenameForm.classList.contains('hidden');

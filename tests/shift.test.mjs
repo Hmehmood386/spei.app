@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MILESTONE_DAYS,
   calculateStreak,
   computeEightDayWrapped,
   findActiveRoutineBlockId,
   formatDateKey,
   getCutoffReminderStatus,
   getEffectiveShiftDate,
+  getMilestoneCelebration,
   getPetStage,
   getRecentMomentumDays,
   getShiftCountdownStatus,
@@ -376,4 +378,66 @@ test('countdown banner phases, unfinished cutoff reminder, and 8-day Shift Wrapp
   assert.equal(wrapped.categories[0].name, 'HTB SOC');
   assert.equal(wrapped.petName, 'Hex');
   assert.ok(wrapped.shareText.includes('ShiftFocus 8-Day Wrapped'));
+});
+
+test('getShiftCountdownStatus adapts dynamically to active Focus task and pre-4 PM fit', () => {
+  const settings = {
+    homeTime: '07:00',
+    cutoffTime: '16:00',
+    leaveTime: '17:00',
+    shiftStartTime: '18:00',
+    cutoffReminderMinutes: 30
+  };
+  const at1535 = new Date(2026, 11, 14, 15, 35, 0); // 25m before 16:00
+
+  const fitsTask = getShiftCountdownStatus(
+    at1535,
+    settings,
+    'shift',
+    2,
+    { id: 'shift-calisthenics', title: 'Pre-Shift Calisthenics', targetMinutes: 15 },
+    []
+  );
+  assert.ok(fitsTask.text.includes('Pre-Shift Calisthenics (15m)'));
+  assert.ok(fitsTask.text.includes('25m left'));
+
+  const overflowTask = getShiftCountdownStatus(
+    at1535,
+    settings,
+    'shift',
+    2,
+    { id: 'shift-htb', title: 'HTB Lab Deep Dive', targetMinutes: 45 },
+    []
+  );
+  assert.equal(overflowTask.isUrgent, true);
+  assert.ok(overflowTask.text.includes('HTB Lab Deep Dive (45m)'));
+  assert.ok(overflowTask.text.includes('5m MVW'));
+
+  // Day Off linked routine slot countdown
+  const routineOff = [
+    { id: 'off-1', title: 'HTB Block', start: '13:00', end: '15:00', linkedGoalId: 'off-htb-module' }
+  ];
+  const at1415 = new Date(2026, 11, 14, 14, 15, 0);
+  const activeSlot = getShiftCountdownStatus(
+    at1415,
+    settings,
+    'off',
+    2,
+    { id: 'off-htb-module', title: 'Complete 1 HTB SOC Lab Section', targetMinutes: 40 },
+    routineOff
+  );
+  assert.equal(activeSlot.badge, 'Active Slot');
+  assert.ok(activeSlot.text.includes('45m left in slot'));
+});
+
+test('getMilestoneCelebration resolves 3d, 10d, 30d, 100d milestones only', () => {
+  assert.deepEqual(MILESTONE_DAYS, [3, 10, 30, 100]);
+  assert.equal(getMilestoneCelebration(2), null);
+  assert.equal(getMilestoneCelebration(11), null);
+  const m3 = getMilestoneCelebration(3);
+  const m100 = getMilestoneCelebration(100);
+  assert.equal(m3.flameColor, '#ff4d00');
+  assert.ok(m3.title.includes('3-Day'));
+  assert.equal(m100.flameColor, '#00d4ff');
+  assert.ok(m100.title.includes('100-Day'));
 });

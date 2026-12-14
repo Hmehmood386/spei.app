@@ -565,12 +565,58 @@ export function getShiftCountdownStatus(
   now = new Date(),
   settings = {},
   dayType = 'shift',
-  pendingCount = 0
+  pendingCount = 0,
+  activeGoal = null,
+  routineBlocks = []
 ) {
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const hasGoal = Boolean(activeGoal && activeGoal.title);
+  const durMinutes = hasGoal ? Math.max(0, Math.round(Number(activeGoal.targetMinutes) || 0)) : 0;
+  const durLabel = durMinutes > 0 ? `${durMinutes}m` : '';
+  const goalLabel = hasGoal ? (durLabel ? `${activeGoal.title} (${durLabel})` : activeGoal.title) : '';
 
   if (dayType === 'off') {
     const rollover = getTimeUntilShiftRollover(now);
+    const linkedBlock =
+      hasGoal && Array.isArray(routineBlocks)
+        ? routineBlocks.find((b) => b && b.linkedGoalId === activeGoal.id && b.start && b.end)
+        : null;
+
+    if (hasGoal && pendingCount > 0 && linkedBlock) {
+      const startMin = parseHHMMToMinutes(linkedBlock.start);
+      const endMin = parseHHMMToMinutes(linkedBlock.end);
+      if (endMin !== null && isTimeInRange(nowMinutes, linkedBlock.start, linkedBlock.end)) {
+        const slotLeft = minutesUntil(nowMinutes, endMin);
+        const fitsSlot = durMinutes <= slotLeft;
+        return {
+          phase: 'off',
+          badge: 'Active Slot',
+          text: fitsSlot
+            ? `${goalLabel} · ${formatDurationMinutes(slotLeft)} left in slot`
+            : `${goalLabel} · Only ${formatDurationMinutes(slotLeft)} left in slot`,
+          isUrgent: !fitsSlot || slotLeft <= 15
+        };
+      }
+      if (startMin !== null) {
+        const untilSlot = minutesUntil(nowMinutes, startMin);
+        return {
+          phase: 'off',
+          badge: 'Day Off',
+          text: `${goalLabel} · Slot at ${formatHHMM(linkedBlock.start)} (in ${formatDurationMinutes(untilSlot)})`,
+          isUrgent: false
+        };
+      }
+    }
+
+    if (hasGoal && pendingCount > 0) {
+      return {
+        phase: 'off',
+        badge: 'Day Off',
+        text: `${goalLabel} · Reset in ${rollover.formatted}`,
+        isUrgent: false
+      };
+    }
+
     return {
       phase: 'off',
       badge: 'Day Off',
@@ -600,21 +646,40 @@ export function getShiftCountdownStatus(
     return {
       phase: 'sleep',
       badge: 'Protected Sleep',
-      text: `Wake at ${formatHHMM(wakeTime)} · in ${formatDurationMinutes(left)}`,
+      text:
+        hasGoal && pendingCount > 0
+          ? `Wake ${formatHHMM(wakeTime)} (in ${formatDurationMinutes(left)}) · Next: ${goalLabel}`
+          : `Wake at ${formatHHMM(wakeTime)} · in ${formatDurationMinutes(left)}`,
       isUrgent: false
     };
   }
 
   if (isTimeInRange(nowMinutes, wakeTime, cutoffTime)) {
     const left = minutesUntil(nowMinutes, cutoffMin);
+    if (pendingCount <= 0) {
+      return {
+        phase: 'action',
+        badge: `Pre-${formatHHMM(cutoffTime)}`,
+        text: `All shift goals done before ${formatHHMM(cutoffTime)}!`,
+        isUrgent: false
+      };
+    }
+    if (hasGoal) {
+      const fitsBeforeCutoff = durMinutes <= left;
+      return {
+        phase: 'action',
+        badge: `Pre-${formatHHMM(cutoffTime)}`,
+        text: fitsBeforeCutoff
+          ? `${goalLabel} · ${formatDurationMinutes(left)} left before ${formatHHMM(cutoffTime)} prep`
+          : `${goalLabel} won't fit in ${formatDurationMinutes(left)} before ${formatHHMM(cutoffTime)} — use 5m MVW`,
+        isUrgent: !fitsBeforeCutoff || left <= 45
+      };
+    }
     return {
       phase: 'action',
       badge: `Pre-${formatHHMM(cutoffTime)}`,
-      text:
-        pendingCount > 0
-          ? `${formatDurationMinutes(left)} left before ${formatHHMM(cutoffTime)} prep`
-          : `All shift goals done before ${formatHHMM(cutoffTime)}!`,
-      isUrgent: pendingCount > 0 && left <= 45
+      text: `${formatDurationMinutes(left)} left before ${formatHHMM(cutoffTime)} prep`,
+      isUrgent: left <= 45
     };
   }
 
@@ -623,7 +688,10 @@ export function getShiftCountdownStatus(
     return {
       phase: 'prep',
       badge: 'Work Prep',
-      text: `Leave at ${formatHHMM(leaveTime)} · in ${formatDurationMinutes(left)}`,
+      text:
+        hasGoal && pendingCount > 0
+          ? `Leave ${formatHHMM(leaveTime)} (in ${formatDurationMinutes(left)}) · Queued: ${goalLabel}`
+          : `Leave at ${formatHHMM(leaveTime)} · in ${formatDurationMinutes(left)}`,
       isUrgent: false
     };
   }
@@ -633,7 +701,10 @@ export function getShiftCountdownStatus(
     return {
       phase: 'commute',
       badge: 'Commute In',
-      text: `Shift starts at ${formatHHMM(shiftStartTime)} · in ${formatDurationMinutes(left)}`,
+      text:
+        hasGoal && pendingCount > 0
+          ? `Shift at ${formatHHMM(shiftStartTime)} (in ${formatDurationMinutes(left)}) · Next: ${goalLabel}`
+          : `Shift starts at ${formatHHMM(shiftStartTime)} · in ${formatDurationMinutes(left)}`,
       isUrgent: false
     };
   }
@@ -643,7 +714,10 @@ export function getShiftCountdownStatus(
     return {
       phase: 'work',
       badge: 'Night Shift',
-      text: `Shift ends 6:00 AM · ${formatDurationMinutes(left)} left`,
+      text:
+        hasGoal && pendingCount > 0
+          ? `Shift ends 6:00 AM (${formatDurationMinutes(left)} left) · Queued: ${goalLabel}`
+          : `Shift ends 6:00 AM · ${formatDurationMinutes(left)} left`,
       isUrgent: false
     };
   }
@@ -652,7 +726,10 @@ export function getShiftCountdownStatus(
   return {
     phase: 'commute_home',
     badge: 'Heading Home',
-    text: `Home at ${formatHHMM(homeTime)} · in ${formatDurationMinutes(left)}`,
+    text:
+      hasGoal && pendingCount > 0
+        ? `Home ${formatHHMM(homeTime)} (in ${formatDurationMinutes(left)}) · Queued: ${goalLabel}`
+        : `Home at ${formatHHMM(homeTime)} · in ${formatDurationMinutes(left)}`,
     isUrgent: false
   };
 }
@@ -836,6 +913,52 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
     petName: state.petName || 'Byte',
     shareText
   };
+}
+
+export const MILESTONE_DAYS = [3, 10, 30, 100];
+
+const MILESTONE_CELEBRATIONS = {
+  3: {
+    days: 3,
+    title: '3-Day Spark Ignited!',
+    badge: 'Ember Orange Flame',
+    subtitle: 'Three straight shift-days protected. The starter habit is alive.',
+    flameColor: '#ff4d00',
+    coreColor: '#ffd166',
+    glowColor: 'rgba(255, 77, 0, 0.55)'
+  },
+  10: {
+    days: 10,
+    title: '10-Day Pink Flame Unlocked!',
+    badge: 'Hot Pink Streak',
+    subtitle: 'Full 4-on / 4-off rotation cleared with momentum to spare.',
+    flameColor: '#ff2e93',
+    coreColor: '#ffd6e7',
+    glowColor: 'rgba(255, 46, 147, 0.55)'
+  },
+  30: {
+    days: 30,
+    title: '30-Day Violet Blaze!',
+    badge: 'Violet Blaze Tier',
+    subtitle: 'One full month of night-shift discipline toward Security+ & SOC.',
+    flameColor: '#a855f7',
+    coreColor: '#f472b6',
+    glowColor: 'rgba(168, 85, 247, 0.58)'
+  },
+  100: {
+    days: 100,
+    title: '100-Day Blue Nova Legend!',
+    badge: 'Cyber Blue Legend',
+    subtitle: 'Hundred-day unstoppable flame. Elite consistency under night shifts.',
+    flameColor: '#00d4ff',
+    coreColor: '#e0f2fe',
+    glowColor: 'rgba(0, 212, 255, 0.6)'
+  }
+};
+
+export function getMilestoneCelebration(days) {
+  const n = Math.floor(Number(days) || 0);
+  return MILESTONE_CELEBRATIONS[n] || null;
 }
 
 
