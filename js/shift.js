@@ -778,9 +778,9 @@ export function getCutoffReminderStatus(
 /**
  * Computes the 8-day cycle ("Shift Wrapped") summary from dailyHistory.
  */
-export function computeEightDayWrapped(state = {}, effectiveDateKey) {
+export function computeEightDayWrapped(state = {}, effectiveDateKey, now = new Date()) {
   const history = state.dailyHistory || {};
-  const days = getRecentMomentumDays(history, effectiveDateKey, 8);
+  const rawDays = getRecentMomentumDays(history, effectiveDateKey, 8);
   const goalMap = new Map();
   for (const g of [...(state.goals?.shift || []), ...(state.goals?.off || [])]) {
     if (g && g.id) goalMap.set(g.id, g);
@@ -795,26 +795,76 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
   const categoryMinutes = new Map();
   const skipReasons = new Map();
 
-  for (const day of days) {
+  const shiftStats = { totalDays: 0, activeDays: 0, wins: 0, fullWins: 0, mvwWins: 0, minutes: 0 };
+  const offStats = { totalDays: 0, activeDays: 0, wins: 0, fullWins: 0, mvwWins: 0, minutes: 0 };
+
+  const pillarTotals = {
+    htb: { id: 'htb', name: 'HTB SOC', minutes: 0, wins: 0 },
+    security: { id: 'security', name: 'Security+', minutes: 0, wins: 0 },
+    calisthenics: { id: 'calisthenics', name: 'Calisthenics', minutes: 0, wins: 0 }
+  };
+
+  let peakDay = null;
+
+  const days = rawDays.map((day) => {
+    const parsed = parseDateKey(day.dateKey);
+    const noonDate = parsed
+      ? new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 12, 0, 0, 0)
+      : new Date();
+    const cycleInfo = getShiftCycleInfo(state.settings?.shiftStartDate, noonDate, 'auto');
+    const dayType = cycleInfo.dayType;
+    const phaseTag = `${dayType === 'shift' ? 'S' : 'O'}${cycleInfo.dayIndexInPhase}`;
+
     const statusesObj = history[day.dateKey]?.statuses || {};
     const entries = Object.entries(statusesObj);
     let dayHadWin = false;
+    let dayMinutes = 0;
+    let dayFullWins = 0;
+    let dayMvwWins = 0;
 
     for (const [goalId, entry] of entries) {
       if (!entry) continue;
       const goal = goalMap.get(goalId);
       const tag = goal?.tag || 'Focus';
+      const lowerTag = tag.toLowerCase();
+
+      let pillarKey = null;
+      if (lowerTag.includes('htb') || lowerTag.includes('lab')) {
+        pillarKey = 'htb';
+      } else if (
+        lowerTag.includes('security') ||
+        lowerTag.includes('recall') ||
+        lowerTag.includes('log') ||
+        lowerTag.includes('pbq') ||
+        lowerTag.includes('audio')
+      ) {
+        pillarKey = 'security';
+      } else if (lowerTag.includes('calisthenics') || lowerTag.includes('mobility')) {
+        pillarKey = 'calisthenics';
+      }
 
       if (entry.status === 'done') {
         const mins = Math.max(1, Number(goal?.baseMinutes) || 15);
         fullWins += 1;
+        dayFullWins += 1;
         totalMinutes += mins;
+        dayMinutes += mins;
         categoryMinutes.set(tag, (categoryMinutes.get(tag) || 0) + mins);
+        if (pillarKey) {
+          pillarTotals[pillarKey].minutes += mins;
+          pillarTotals[pillarKey].wins += 1;
+        }
         dayHadWin = true;
       } else if (entry.status === 'mvw_done') {
         mvwWins += 1;
+        dayMvwWins += 1;
         totalMinutes += 5;
+        dayMinutes += 5;
         categoryMinutes.set(tag, (categoryMinutes.get(tag) || 0) + 5);
+        if (pillarKey) {
+          pillarTotals[pillarKey].minutes += 5;
+          pillarTotals[pillarKey].wins += 1;
+        }
         dayHadWin = true;
       } else if (entry.status === 'streak_saved') {
         savedDays += 1;
@@ -826,8 +876,44 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
       }
     }
 
-    if (dayHadWin) activeDays += 1;
-  }
+    const dayWins = dayFullWins + dayMvwWins;
+    const bucket = dayType === 'shift' ? shiftStats : offStats;
+    bucket.totalDays += 1;
+    bucket.fullWins += dayFullWins;
+    bucket.mvwWins += dayMvwWins;
+    bucket.wins += dayWins;
+    bucket.minutes += dayMinutes;
+
+    if (dayHadWin) {
+      activeDays += 1;
+      bucket.activeDays += 1;
+    }
+
+    if (
+      dayWins > 0 &&
+      (!peakDay ||
+        dayMinutes > peakDay.minutes ||
+        (dayMinutes === peakDay.minutes && dayWins > peakDay.wins))
+    ) {
+      peakDay = {
+        dateKey: day.dateKey,
+        shortDate: day.shortDate,
+        weekday: day.weekday,
+        dayType,
+        phaseTag,
+        wins: dayWins,
+        minutes: dayMinutes
+      };
+    }
+
+    return {
+      ...day,
+      dayType,
+      phaseTag,
+      wins: dayWins,
+      minutes: dayMinutes
+    };
+  });
 
   const totalWins = fullWins + mvwWins;
   const categories = Array.from(categoryMinutes.entries())
@@ -838,6 +924,11 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
     }))
     .sort((a, b) => b.minutes - a.minutes);
 
+  const pillars = [pillarTotals.htb, pillarTotals.security, pillarTotals.calisthenics].map((p) => ({
+    ...p,
+    percent: totalMinutes > 0 ? Math.round((p.minutes / totalMinutes) * 100) : 0
+  }));
+
   let topSkipReason = null;
   for (const [reason, count] of skipReasons.entries()) {
     if (!topSkipReason || count > topSkipReason.count) {
@@ -845,12 +936,8 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
     }
   }
 
-  const caliMinutes = categoryMinutes.get('Calisthenics') || 0;
-  const secMinutes =
-    (categoryMinutes.get('Security+') || 0) +
-    (categoryMinutes.get('HTB SOC') || 0) +
-    (categoryMinutes.get('Recall') || 0) +
-    (categoryMinutes.get('Audio') || 0);
+  const caliMinutes = pillarTotals.calisthenics.minutes;
+  const secMinutes = pillarTotals.security.minutes + pillarTotals.htb.minutes;
 
   let persona = {
     title: 'Fresh 8-Day Cycle',
@@ -885,15 +972,40 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
     }
   }
 
+  const consistencyPct = Math.round((activeDays / 8) * 100);
+  const grade =
+    activeDays >= 7 ? 'S' : activeDays >= 5 ? 'A' : activeDays >= 3 ? 'B' : activeDays >= 1 ? 'C' : 'New';
+
+  const anchorDate = parseDateKey(effectiveDateKey) || new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  anchorDate.setHours(0, 0, 0, 0);
+  let janTarget = new Date(anchorDate.getFullYear(), 0, 31, 0, 0, 0, 0);
+  if (anchorDate > janTarget) {
+    janTarget = new Date(anchorDate.getFullYear() + 1, 0, 31, 0, 0, 0, 0);
+  }
+  const daysToSecPlusJan = Math.max(0, Math.round((janTarget - anchorDate) / MS_PER_DAY));
+
+  let coachingTip;
+  if (totalWins === 0) {
+    coachingTip = 'Complete one 15m pre-4 PM task or 5m MVW today to start scoring your 8-day cycle.';
+  } else if (shiftStats.wins === 0 && offStats.wins > 0) {
+    coachingTip = 'Strong Days Off! Add one 5-min Calisthenics or HTB MVW before 4:00 PM on Shift Days.';
+  } else if (topSkipReason?.reason === 'Too tired') {
+    coachingTip = 'Tiredness hit hardest — flip Energy to Exhausted and lock 5m MVWs before 4 PM prep.';
+  } else if (mvwWins >= 2) {
+    coachingTip = 'Your 5m MVWs protected the streak on work days — stack deeper HTB labs on Days Off.';
+  } else {
+    coachingTip = 'Clean 4-on / 4-off balance! Keep timed Security+ blocks sharp ahead of January.';
+  }
+
   const streakInfo = calculateStreak(history, effectiveDateKey, state.bestStreak);
   const flame = getTikTokFlameStage(streakInfo.currentStreak);
   const pet = getPetStage(streakInfo.currentStreak);
-  const topCatText = categories[0] ? `${categories[0].name} (${categories[0].minutes}m)` : 'None yet';
 
   const shareText = [
-    `🔥 ShiftFocus 8-Day Wrapped — ${persona.title}`,
-    `• Active Days: ${activeDays}/8 | Wins: ${totalWins} (${fullWins} Full, ${mvwWins} MVW)`,
-    `• Total Focus Time: ${formatDurationMinutes(totalMinutes)} | Top Focus: ${topCatText}`,
+    `🔥 ShiftFocus 8-Day Wrapped — ${persona.title} (Grade ${grade})`,
+    `• Consistency: ${activeDays}/8 days (${consistencyPct}%) | Wins: ${totalWins} (${fullWins} Full, ${mvwWins} MVW)`,
+    `• 4-On Shifts: ${shiftStats.wins} wins (${formatDurationMinutes(shiftStats.minutes)}) | 4-Off Days: ${offStats.wins} wins (${formatDurationMinutes(offStats.minutes)})`,
+    `• Pillars: HTB SOC ${formatDurationMinutes(pillarTotals.htb.minutes)} · Security+ ${formatDurationMinutes(pillarTotals.security.minutes)} · Calisthenics ${formatDurationMinutes(pillarTotals.calisthenics.minutes)}`,
     `• Flame: ${streakInfo.currentStreak}d (${flame.label}) | Pet: ${state.petName || 'Byte'} (${pet.name})`
   ].join('\n');
 
@@ -907,6 +1019,14 @@ export function computeEightDayWrapped(state = {}, effectiveDateKey) {
     skippedCount,
     totalMinutes,
     categories,
+    pillars,
+    shiftStats,
+    offStats,
+    peakDay,
+    consistencyPct,
+    grade,
+    daysToSecPlusJan,
+    coachingTip,
     topSkipReason,
     persona,
     streakDays: streakInfo.currentStreak,
@@ -1022,6 +1142,8 @@ export function computeDailyTaskCountdowns(
   const nowSec = getShiftRelativeSeconds(now);
   const rolloverSeconds = Math.max(0, 86400 - nowSec);
 
+  const homeTime = settings.homeTime || '07:00';
+  const homeSec = hhmmToShiftRelativeSeconds(homeTime) ?? 3600;
   const wakeSec = hhmmToShiftRelativeSeconds('14:30') ?? 30600;
   const cutoffTime = settings.cutoffTime || '16:00';
   const cutoffSec = hhmmToShiftRelativeSeconds(cutoffTime) ?? 36000;
@@ -1033,6 +1155,87 @@ export function computeDailyTaskCountdowns(
   const safeGoals = Array.isArray(goals) ? goals : [];
   const safeStatuses = statuses || {};
   const safeBlocks = Array.isArray(routineBlocks) ? routineBlocks : [];
+
+  let phaseInfo;
+  if (dayType === 'shift') {
+    if (nowSec < homeSec) {
+      phaseInfo = {
+        id: 'commute_home',
+        badge: 'Heading Home',
+        label: `Shift done — arrive home at ${formatHHMM(homeTime)}`,
+        nextChangeLabel: 'Home in',
+        nextChangeSeconds: homeSec - nowSec
+      };
+    } else if (nowSec < wakeSec) {
+      phaseInfo = {
+        id: 'sleep',
+        badge: 'Protected Sleep',
+        label: `Home ${formatHHMM(homeTime)} · Sleep until 2:30 PM`,
+        nextChangeLabel: 'Wake in',
+        nextChangeSeconds: wakeSec - nowSec
+      };
+    } else if (nowSec < cutoffSec) {
+      phaseInfo = {
+        id: 'action',
+        badge: `Pre-${formatHHMM(cutoffTime)} Action Window`,
+        label: `Finish pre-shift tasks before ${formatHHMM(cutoffTime)} prep`,
+        nextChangeLabel: 'Prep cutoff in',
+        nextChangeSeconds: cutoffSec - nowSec
+      };
+    } else if (nowSec < leaveSec) {
+      phaseInfo = {
+        id: 'prep',
+        badge: 'Work Prep · No Tasks',
+        label: `Prep meal, uniform & gear · Leave at ${formatHHMM(leaveTime)}`,
+        nextChangeLabel: 'Leave in',
+        nextChangeSeconds: leaveSec - nowSec
+      };
+    } else if (nowSec < shiftStartSec) {
+      phaseInfo = {
+        id: 'commute',
+        badge: 'Commute In',
+        label: `Heading to AMR Night Shift (${formatHHMM(shiftStartTime)})`,
+        nextChangeLabel: 'Shift starts in',
+        nextChangeSeconds: shiftStartSec - nowSec
+      };
+    } else {
+      phaseInfo = {
+        id: 'work',
+        badge: 'Night Shift (6 PM–6 AM)',
+        label: 'On shift — focus on work & rest after 6 AM',
+        nextChangeLabel: 'Shift ends in',
+        nextChangeSeconds: rolloverSeconds
+      };
+    }
+  } else {
+    const offMorningEnd = hhmmToShiftRelativeSeconds('10:30') ?? 16200;
+    const offEveningStart = hhmmToShiftRelativeSeconds('18:00') ?? 43200;
+    if (nowSec < offMorningEnd) {
+      phaseInfo = {
+        id: 'off_morning',
+        badge: 'Day Off · Recovery',
+        label: 'Recovery morning before full training',
+        nextChangeLabel: 'Training in',
+        nextChangeSeconds: offMorningEnd - nowSec
+      };
+    } else if (nowSec < offEveningStart) {
+      phaseInfo = {
+        id: 'off_deep',
+        badge: 'Day Off · Deep Work',
+        label: 'Full Calisthenics, Security+ & HTB SOC Labs',
+        nextChangeLabel: 'Evening unwind in',
+        nextChangeSeconds: offEveningStart - nowSec
+      };
+    } else {
+      phaseInfo = {
+        id: 'off_evening',
+        badge: 'Day Off · Evening',
+        label: 'Mobility, free time & sleep rhythm prep',
+        nextChangeLabel: '6:00 AM reset in',
+        nextChangeSeconds: rolloverSeconds
+      };
+    }
+  }
 
   let completedCount = 0;
   let skippedCount = 0;
@@ -1059,6 +1262,12 @@ export function computeDailyTaskCountdowns(
     const linkedBlock = safeBlocks.find(
       (b) => b && b.linkedGoalId === goal.id && (b.startTime || b.start) && (b.endTime || b.end)
     );
+    const bStartStr = linkedBlock
+      ? linkedBlock.startTime || linkedBlock.start
+      : goal.scheduledStart || null;
+    const bEndStr = linkedBlock
+      ? linkedBlock.endTime || linkedBlock.end
+      : goal.scheduledEnd || null;
 
     let state;
     let statusBadge;
@@ -1070,9 +1279,7 @@ export function computeDailyTaskCountdowns(
     let isUrgent;
     let sortKey;
 
-    if (linkedBlock) {
-      const bStartStr = linkedBlock.startTime || linkedBlock.start;
-      const bEndStr = linkedBlock.endTime || linkedBlock.end;
+    if (bStartStr && bEndStr) {
       const slotStartSec = hhmmToShiftRelativeSeconds(bStartStr, false) ?? 0;
       let slotEndSec = hhmmToShiftRelativeSeconds(bEndStr, true) ?? 86400;
       if (slotEndSec <= slotStartSec) {
@@ -1096,7 +1303,10 @@ export function computeDailyTaskCountdowns(
         countdownLabel = 'Slot ends in';
         countdownSeconds = slotEndSec - nowSec;
         fitsInWindow = targetSeconds <= countdownSeconds;
-        progressRatio = Math.min(1, Math.max(0, (nowSec - slotStartSec) / Math.max(1, slotEndSec - slotStartSec)));
+        progressRatio = Math.min(
+          1,
+          Math.max(0, (nowSec - slotStartSec) / Math.max(1, slotEndSec - slotStartSec))
+        );
         isUrgent = !fitsInWindow || countdownSeconds <= 900;
         sortKey = slotStartSec - 100000;
       } else {
@@ -1123,14 +1333,15 @@ export function computeDailyTaskCountdowns(
       windowLabel = `Finish by ${formatHHMM(cutoffTime)}`;
       countdownSeconds = cutoffSec - nowSec;
       fitsInWindow = targetSeconds <= countdownSeconds;
-      progressRatio = nowSec <= wakeSec ? 0 : Math.min(1, (nowSec - wakeSec) / Math.max(1, cutoffSec - wakeSec));
+      progressRatio =
+        nowSec <= wakeSec ? 0 : Math.min(1, (nowSec - wakeSec) / Math.max(1, cutoffSec - wakeSec));
       isUrgent = !fitsInWindow || countdownSeconds <= 2700;
       sortKey = cutoffSec - 1 + originalIndex;
     } else {
       state = 'day_window';
-      statusBadge = dayType === 'off' ? 'Day Off' : 'Before Reset';
+      statusBadge = dayType === 'off' ? 'Flexible' : 'Before Reset';
       countdownLabel = 'Until 6:00 AM reset';
-      windowLabel = 'Complete before 6:00 AM';
+      windowLabel = dayType === 'off' ? 'Flexible Day Off task' : 'Complete before 6:00 AM';
       countdownSeconds = rolloverSeconds;
       fitsInWindow = targetSeconds <= countdownSeconds;
       progressRatio = Math.min(1, nowSec / 86400);
@@ -1174,10 +1385,22 @@ export function computeDailyTaskCountdowns(
   queue.sort((a, b) => a.sortKey - b.sortKey || a.originalIndex - b.originalIndex);
 
   const remainingMinutes = queue.reduce((sum, item) => sum + item.targetMinutes, 0);
+  const availableMinutesBeforeCutoff = Math.floor(Math.max(0, cutoffSec - nowSec) / 60);
+  const isPastCutoff = dayType === 'shift' && nowSec >= cutoffSec;
+  const cutoffBudget = {
+    availableMinutesBeforeCutoff,
+    totalRemainingMinutes: remainingMinutes,
+    fitsAllBeforeCutoff:
+      dayType !== 'shift'
+        ? true
+        : nowSec < cutoffSec && remainingMinutes <= availableMinutesBeforeCutoff,
+    isPastCutoff
+  };
 
   let rawAnchors;
   if (dayType === 'shift') {
     rawAnchors = [
+      { id: 'home', label: 'Home', time: formatHHMM(homeTime), targetSec: homeSec },
       { id: 'wake', label: 'Wake', time: formatHHMM('14:30'), targetSec: wakeSec },
       { id: 'cutoff', label: 'Prep Cutoff', time: formatHHMM(cutoffTime), targetSec: cutoffSec },
       { id: 'leave', label: 'Leave House', time: formatHHMM(leaveTime), targetSec: leaveSec },
@@ -1187,12 +1410,12 @@ export function computeDailyTaskCountdowns(
   } else {
     rawAnchors = safeBlocks
       .filter((b) => b && b.linkedGoalId && (b.startTime || b.start))
-      .slice(0, 3)
+      .slice(0, 4)
       .map((b) => {
         const startStr = b.startTime || b.start;
         return {
           id: b.id,
-          label: b.title,
+          label: b.category || b.title,
           time: formatHHMM(startStr),
           targetSec: hhmmToShiftRelativeSeconds(startStr, false) ?? 0
         };
@@ -1223,6 +1446,8 @@ export function computeDailyTaskCountdowns(
     rolloverSeconds,
     rolloverHms: formatHMS(rolloverSeconds),
     cutoffSeconds: Math.max(0, cutoffSec - nowSec),
+    phaseInfo,
+    cutoffBudget,
     anchors
   };
 }

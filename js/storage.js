@@ -1,7 +1,7 @@
 import { formatDateKey, getEffectiveShiftDate } from './shift.js';
 
 export const STORAGE_KEY = 'dailyActionPlanner.v1';
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const VALID_THEMES = [
   'cyber_lime',
   'crimson',
@@ -10,18 +10,37 @@ export const VALID_THEMES = [
   'electric_violet'
 ];
 
+const LEGACY_DEFAULT_SHIFT_GOAL_IDS = new Set([
+  'shift-calisthenics',
+  'shift-secplus-qs',
+  'shift-flashcards',
+  'shift-audio-review'
+]);
+
 const DEFAULT_SHIFT_ROUTINE_IDS = new Set([
   'r-shift-winddown',
   'r-shift-sleep',
   'r-shift-fuel',
   'r-shift-calisthenics',
   'r-shift-reset',
+  'r-shift-htb',
   'r-shift-study',
   'r-shift-leave',
   'r-shift-prep',
   'r-shift-commute-in',
   'r-shift-work',
   'r-shift-commute-home'
+]);
+
+const DEFAULT_OFF_ROUTINE_IDS = new Set([
+  'r-off-sleep',
+  'r-off-calisthenics',
+  'r-off-fuel',
+  'r-off-secplus',
+  'r-off-break',
+  'r-off-htb',
+  'r-off-logs',
+  'r-off-evening'
 ]);
 
 export function createSampleGoals() {
@@ -32,28 +51,27 @@ export function createSampleGoals() {
         title: 'Pre-Shift Calisthenics Circuit',
         baseMinutes: 15,
         tag: 'Calisthenics',
+        scheduledStart: '14:45',
+        scheduledEnd: '15:05',
         mvwNote: '1 quick round: 10 push-ups, 15 squats, 30s plank (5 min).'
+      },
+      {
+        id: 'shift-htb-micro',
+        title: 'HTB SOC Hands-On Micro-Lab',
+        baseMinutes: 15,
+        tag: 'HTB SOC',
+        scheduledStart: '15:15',
+        scheduledEnd: '15:35',
+        mvwNote: 'Complete 1 interactive task or command in your current HTB module.'
       },
       {
         id: 'shift-secplus-qs',
         title: '10 Security+ Practice Questions',
         baseMinutes: 15,
         tag: 'Security+',
-        mvwNote: 'Answer just 3 quick practice questions before 4 PM work prep.'
-      },
-      {
-        id: 'shift-flashcards',
-        title: 'Review Ports & Acronym Flashcards',
-        baseMinutes: 10,
-        tag: 'Recall',
-        mvwNote: 'Flip through 5 flashcards on your break.'
-      },
-      {
-        id: 'shift-audio-review',
-        title: 'Commute Audio: Messer Study Group',
-        baseMinutes: 20,
-        tag: 'Audio',
-        mvwNote: 'Listen to 1 Q&A clip during your 5 PM commute.'
+        scheduledStart: '15:35',
+        scheduledEnd: '15:55',
+        mvwNote: 'Answer & review 3 exam questions before 4:00 PM work prep.'
       }
     ],
     off: [
@@ -62,6 +80,8 @@ export function createSampleGoals() {
         title: 'Full Calisthenics Workout (Push/Pull/Legs/Core)',
         baseMinutes: 45,
         tag: 'Calisthenics',
+        scheduledStart: '10:30',
+        scheduledEnd: '11:15',
         mvwNote: '5-min mobility warm-up + 2 sets of push-ups & bodyweight squats.'
       },
       {
@@ -69,21 +89,27 @@ export function createSampleGoals() {
         title: 'Timed Security+ Practice Exam Block',
         baseMinutes: 45,
         tag: 'Security+',
+        scheduledStart: '13:00',
+        scheduledEnd: '13:45',
         mvwNote: 'Complete and review just 5 timed exam questions.'
       },
       {
         id: 'off-htb-module',
-        title: 'HTB Academy SOC Lab Module',
-        baseMinutes: 40,
+        title: 'HTB Academy SOC Hands-On Lab',
+        baseMinutes: 45,
         tag: 'HTB SOC',
-        mvwNote: 'Boot the lab target and finish the first step.'
+        scheduledStart: '15:00',
+        scheduledEnd: '15:45',
+        mvwNote: 'Boot the lab target and finish the first guided step.'
       },
       {
         id: 'off-weak-domains',
-        title: 'Weak Domain Notes & Log Drill',
-        baseMinutes: 25,
+        title: 'SOC Log Drill & Security+ Weak Domains',
+        baseMinutes: 30,
         tag: 'Logs & PBQs',
-        mvwNote: 'Inspect 1 firewall rule or auth log snippet.'
+        scheduledStart: '16:30',
+        scheduledEnd: '17:00',
+        mvwNote: 'Inspect 1 firewall rule or auth log snippet (5 min).'
       }
     ]
   };
@@ -113,7 +139,7 @@ export function createDefaultRoutine() {
       {
         id: 'r-shift-fuel',
         startTime: '14:30',
-        endTime: '14:55',
+        endTime: '14:45',
         title: 'Wake, Hydrate & Quick Fuel',
         category: 'Fuel',
         note: 'Water + electrolytes and a light snack to wake up before training.',
@@ -121,29 +147,38 @@ export function createDefaultRoutine() {
       },
       {
         id: 'r-shift-calisthenics',
-        startTime: '14:55',
-        endTime: '15:15',
-        title: 'Pre-Shift Calisthenics (15–20m)',
+        startTime: '14:45',
+        endTime: '15:05',
+        title: 'Pre-Shift Calisthenics (15m)',
         category: 'Calisthenics',
         note: 'Push-ups, rows/pull-ups, squats, plank. Done early before 4 PM work prep.',
         linkedGoalId: 'shift-calisthenics'
       },
       {
         id: 'r-shift-reset',
-        startTime: '15:15',
-        endTime: '15:35',
+        startTime: '15:05',
+        endTime: '15:15',
         title: 'Quick Shower & Reset',
         category: 'Reset',
-        note: 'Freshen up after calisthenics before quick study.',
+        note: 'Freshen up after calisthenics before hands-on study.',
         linkedGoalId: null
+      },
+      {
+        id: 'r-shift-htb',
+        startTime: '15:15',
+        endTime: '15:35',
+        title: 'HTB SOC Micro-Lab (15m)',
+        category: 'HTB SOC',
+        note: 'One focused hands-on module step while fresh.',
+        linkedGoalId: 'shift-htb-micro'
       },
       {
         id: 'r-shift-study',
         startTime: '15:35',
-        endTime: '16:00',
-        title: 'Security+ Micro-Study',
+        endTime: '15:55',
+        title: 'Security+ Practice Questions (15m)',
         category: 'Security+',
-        note: '10 practice questions or flashcards — all study wrapped up by 4:00 PM.',
+        note: '10 practice questions — all pre-shift tasks finished before 4:00 PM prep.',
         linkedGoalId: 'shift-secplus-qs'
       },
       {
@@ -159,10 +194,10 @@ export function createDefaultRoutine() {
         id: 'r-shift-commute-in',
         startTime: '17:00',
         endTime: '18:00',
-        title: 'Commute to Work (Audio Review)',
-        category: 'Audio',
-        note: 'Professor Messer Study Group audio on the way to work (arrive 6 PM).',
-        linkedGoalId: 'shift-audio-review'
+        title: 'Leave 5 PM & Commute to Work',
+        category: 'Commute',
+        note: 'Arrive at work by 6:00 PM — zero planner tasks required here.',
+        linkedGoalId: null
       },
       {
         id: 'r-shift-work',
@@ -170,16 +205,16 @@ export function createDefaultRoutine() {
         endTime: '06:00',
         title: 'AMR Night Shift (6 PM – 6 AM)',
         category: 'Work',
-        note: 'Optional 5-min flashcards on break if energy allows; skip guilt-free if wiped.',
-        linkedGoalId: 'shift-flashcards'
+        note: 'Focus on shift duties cleanly. Rest well after shift ends at 6 AM.',
+        linkedGoalId: null
       },
       {
         id: 'r-shift-commute-home',
         startTime: '06:00',
         endTime: '07:00',
-        title: 'Commute Home & Decompress',
+        title: 'Commute Home (Arrive 7 AM)',
         category: 'Recovery',
-        note: 'Sunglasses if sunny, calm audio, transition straight into sleep prep at 7 AM.',
+        note: 'Sunglasses if sunny, calm drive home, wind down straight into sleep at 7 AM.',
         linkedGoalId: null
       }
     ],
@@ -196,7 +231,7 @@ export function createDefaultRoutine() {
       {
         id: 'r-off-calisthenics',
         startTime: '10:30',
-        endTime: '11:30',
+        endTime: '11:15',
         title: 'Full Calisthenics Session (45m)',
         category: 'Calisthenics',
         note: 'Warm-up + Push (push-ups/dips), Pull (pull-ups/rows), Legs (squats/lunges), Core.',
@@ -214,16 +249,16 @@ export function createDefaultRoutine() {
       {
         id: 'r-off-secplus',
         startTime: '13:00',
-        endTime: '14:00',
+        endTime: '13:45',
         title: 'Security+ Timed Practice Exam',
         category: 'Security+',
-        note: 'Timed practice block + deep review of missed questions.',
+        note: 'Timed practice block + deep review of missed questions for Jan test.',
         linkedGoalId: 'off-practice-exam'
       },
       {
         id: 'r-off-break',
         startTime: '14:00',
-        endTime: '15:00',
+        endTime: '14:50',
         title: 'Lunch & Screen-Free Walk',
         category: 'Recovery',
         note: 'Step away from screens so exam concepts consolidate.',
@@ -231,12 +266,21 @@ export function createDefaultRoutine() {
       },
       {
         id: 'r-off-htb',
-        startTime: '15:30',
-        endTime: '16:30',
+        startTime: '15:00',
+        endTime: '15:45',
         title: 'HTB Academy SOC Hands-On Lab',
         category: 'HTB SOC',
         note: 'Hands-on defensive lab module + concise notes.',
         linkedGoalId: 'off-htb-module'
+      },
+      {
+        id: 'r-off-logs',
+        startTime: '16:30',
+        endTime: '17:00',
+        title: 'SOC Log Drill & Weak Domains',
+        category: 'Logs & PBQs',
+        note: 'Inspect SIEM/firewall logs and patch Security+ weak areas.',
+        linkedGoalId: 'off-weak-domains'
       },
       {
         id: 'r-off-evening',
@@ -305,7 +349,10 @@ function sanitizeGoal(goal, fallbackPrefix, index) {
     String(goal.mvwNote || 'Do just the first 5 minutes to protect your streak.')
       .trim()
       .slice(0, 120) || 'Do just the first 5 minutes to protect your streak.';
-  return { id, title, baseMinutes, tag, mvwNote };
+  const hhmmRegex = /^\d{2}:\d{2}$/;
+  const scheduledStart = hhmmRegex.test(String(goal.scheduledStart || '')) ? goal.scheduledStart : null;
+  const scheduledEnd = hhmmRegex.test(String(goal.scheduledEnd || '')) ? goal.scheduledEnd : null;
+  return { id, title, baseMinutes, tag, mvwNote, scheduledStart, scheduledEnd };
 }
 
 function sanitizeRoutineBlock(block, fallbackPrefix, index) {
@@ -389,11 +436,33 @@ export function normalizeState(raw, now = new Date()) {
     ? rawGoals.off.map((g, idx) => sanitizeGoal(g, 'off', idx)).filter(Boolean)
     : [...defaults.goals.off];
 
-  // Seamless v1 -> v2 upgrade: inject default Calisthenics goals if upgrading from v1 without them
+  // Upgrade v1/v2/v3 -> v4: align Shift Day goals strictly pre-4 PM & Day Off goals with full blocks, keeping custom goals
   if (rawVersion < SCHEMA_VERSION) {
-    if (!hasCalisthenicsGoal(shiftGoals)) {
+    const hasLegacyPostCutoffDefaults = shiftGoals.some(
+      (g) => g.id === 'shift-audio-review' || g.id === 'shift-flashcards'
+    );
+    const customShiftGoals = shiftGoals.filter((g) => !LEGACY_DEFAULT_SHIFT_GOAL_IDS.has(g.id));
+    if (hasLegacyPostCutoffDefaults) {
+      shiftGoals = [...defaults.goals.shift, ...customShiftGoals];
+    } else if (!hasCalisthenicsGoal(shiftGoals)) {
       shiftGoals = [defaults.goals.shift[0], ...shiftGoals];
+    } else {
+      const defaultShiftById = new Map(defaults.goals.shift.map((g) => [g.id, g]));
+      shiftGoals = shiftGoals.map((g) => {
+        const def = defaultShiftById.get(g.id);
+        return def && (!g.scheduledStart || !g.scheduledEnd)
+          ? { ...g, scheduledStart: def.scheduledStart, scheduledEnd: def.scheduledEnd }
+          : g;
+      });
     }
+
+    const defaultOffById = new Map(defaults.goals.off.map((g) => [g.id, g]));
+    offGoals = offGoals.map((g) => {
+      const def = defaultOffById.get(g.id);
+      return def && (!g.scheduledStart || !g.scheduledEnd)
+        ? { ...g, scheduledStart: def.scheduledStart, scheduledEnd: def.scheduledEnd }
+        : g;
+    });
     if (!hasCalisthenicsGoal(offGoals)) {
       offGoals = [defaults.goals.off[0], ...offGoals];
     }
@@ -404,15 +473,21 @@ export function normalizeState(raw, now = new Date()) {
     rawRoutine && Array.isArray(rawRoutine.shift)
       ? rawRoutine.shift.map((b, idx) => sanitizeRoutineBlock(b, 'r-shift', idx)).filter(Boolean)
       : [...defaults.routine.shift];
-  const offRoutine =
+  let offRoutine =
     rawRoutine && Array.isArray(rawRoutine.off)
       ? rawRoutine.off.map((b, idx) => sanitizeRoutineBlock(b, 'r-off', idx)).filter(Boolean)
       : [...defaults.routine.off];
 
-  // Upgrade v1/v2 shift routine blocks so all tasks finish before 4:00 PM work prep, preserving custom blocks
-  if (rawVersion < 3 && rawRoutine && Array.isArray(rawRoutine.shift)) {
-    const customShiftBlocks = shiftRoutine.filter((b) => !DEFAULT_SHIFT_ROUTINE_IDS.has(b.id));
-    shiftRoutine = [...defaults.routine.shift, ...customShiftBlocks];
+  // Refresh built-in v1/v2/v3 routine blocks so every block aligns with pre-4 PM Shift & Day Off slots, keeping custom blocks
+  if (rawVersion < SCHEMA_VERSION && rawRoutine) {
+    if (Array.isArray(rawRoutine.shift)) {
+      const customShiftBlocks = shiftRoutine.filter((b) => !DEFAULT_SHIFT_ROUTINE_IDS.has(b.id));
+      shiftRoutine = [...defaults.routine.shift, ...customShiftBlocks];
+    }
+    if (Array.isArray(rawRoutine.off)) {
+      const customOffBlocks = offRoutine.filter((b) => !DEFAULT_OFF_ROUTINE_IDS.has(b.id));
+      offRoutine = [...defaults.routine.off, ...customOffBlocks];
+    }
   }
 
   const dailyHistory =

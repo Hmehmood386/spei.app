@@ -224,6 +224,25 @@
       <!-- TAB 2: DEDICATED DAILY COUNTDOWN VIEW -->
       <section id="view-countdown" class="view-panel" aria-labelledby="nav-countdown">
         <div class="cd-overview-card">
+          <div class="cd-day-row">
+            <span class="cd-day-badge" id="cd-day-badge">Shift Day 1/4</span>
+            <div class="cd-mode-pills" id="cd-day-mode-pills" role="group" aria-label="Align countdown to Shift or Off day">
+              <button type="button" class="cd-mode-pill is-active" data-cd-override="auto">Auto</button>
+              <button type="button" class="cd-mode-pill" data-cd-override="shift">Shift</button>
+              <button type="button" class="cd-mode-pill" data-cd-override="off">Off</button>
+            </div>
+          </div>
+
+          <div class="cd-phase-strip" id="cd-phase-strip">
+            <div class="cd-phase-info">
+              <span class="cd-phase-badge" id="cd-phase-badge">Pre-4 PM Window</span>
+              <span class="cd-phase-label" id="cd-phase-label">Loading shift window...</span>
+            </div>
+            <span class="cd-phase-timer" id="cd-phase-timer">00:00:00</span>
+          </div>
+
+          <p class="cd-budget-pill" id="cd-budget-pill">Calculating daily budget...</p>
+
           <div class="cd-overview-head">
             <div>
               <h2 class="card-title">Daily Countdown</h2>
@@ -239,7 +258,7 @@
         <!-- Hero Spotlight for Single Next Task -->
         <article class="cd-hero-card" id="cd-hero-card">
           <div class="cd-hero-meta">
-            <span class="queue-pill" id="cd-hero-rank">Next Up · 1 of 4</span>
+            <span class="queue-pill" id="cd-hero-rank">Next Up · 1 of 3</span>
             <div class="cd-hero-pills">
               <span class="task-tag" id="cd-hero-tag">Calisthenics</span>
               <span class="cd-state-pill" id="cd-hero-state">Upcoming</span>
@@ -278,6 +297,7 @@
             <button type="button" class="btn btn-primary" id="cd-hero-focus-btn">Focus Now</button>
             <button type="button" class="btn btn-success" id="cd-hero-done-btn">Mark Done</button>
             <button type="button" class="btn btn-warning-outline" id="cd-hero-mvw-btn">5m MVW</button>
+            <button type="button" class="btn btn-ghost" id="cd-hero-skip-btn">Skip</button>
           </div>
         </article>
 
@@ -307,10 +327,10 @@
           <div class="cd-queue-list" id="cd-queue-list"></div>
         </section>
 
-        <!-- Shift Anchors Radar -->
-        <section class="cd-anchors-card" aria-label="Shift schedule radar">
+        <!-- Shift / Off Schedule Radar -->
+        <section class="cd-anchors-card" aria-label="Schedule radar">
           <div class="cd-section-head">
-            <h3 class="sub-heading">Shift Schedule Radar</h3>
+            <h3 class="sub-heading" id="cd-anchors-heading">Shift Day Anchors (7 AM → 6 PM)</h3>
             <button type="button" class="wrapped-trigger-btn" id="cd-open-wrapped-btn">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15 9 22 9 16.5 13.5 18.5 21 12 16.5 5.5 21 7.5 13.5 2 9 9 9 12 2"/></svg>
               <span>8-Day Wrapped</span>
@@ -612,6 +632,17 @@
         <input type="text" id="goal-mvw-input" maxlength="110" placeholder="e.g., Answer just 3 quick questions">
       </label>
 
+      <div class="field-grid">
+        <label class="form-field">
+          <span>Optional Slot Start</span>
+          <input type="time" id="goal-start-input">
+        </label>
+        <label class="form-field">
+          <span>Optional Slot End</span>
+          <input type="time" id="goal-end-input">
+        </label>
+      </div>
+
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" id="cancel-goal-btn">Cancel</button>
         <button type="submit" class="btn btn-primary" id="save-goal-btn">Save Goal</button>
@@ -785,7 +816,7 @@
 
       <div class="wrapped-controls">
         <button type="button" class="btn btn-ghost btn-sm" id="wrapped-prev-btn">‹ Prev</button>
-        <span class="wrapped-step-label" id="wrapped-step-label">1 / 4</span>
+        <span class="wrapped-step-label" id="wrapped-step-label">1 / 5</span>
         <button type="button" class="btn btn-primary btn-sm" id="wrapped-next-btn">Next ›</button>
       </div>
 

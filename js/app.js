@@ -118,6 +118,12 @@ const el = {
   doneManageGoalsBtn: document.getElementById('done-manage-goals-btn'),
 
   // Dedicated Countdown view
+  cdDayBadge: document.getElementById('cd-day-badge'),
+  cdDayModePills: Array.from(document.querySelectorAll('[data-cd-override]')),
+  cdPhaseBadge: document.getElementById('cd-phase-badge'),
+  cdPhaseLabel: document.getElementById('cd-phase-label'),
+  cdPhaseTimer: document.getElementById('cd-phase-timer'),
+  cdBudgetPill: document.getElementById('cd-budget-pill'),
   cdProgressLabel: document.getElementById('cd-progress-label'),
   cdRemainingMeta: document.getElementById('cd-remaining-meta'),
   cdLiveClock: document.getElementById('cd-live-clock'),
@@ -137,6 +143,7 @@ const el = {
   cdHeroFocusBtn: document.getElementById('cd-hero-focus-btn'),
   cdHeroDoneBtn: document.getElementById('cd-hero-done-btn'),
   cdHeroMvwBtn: document.getElementById('cd-hero-mvw-btn'),
+  cdHeroSkipBtn: document.getElementById('cd-hero-skip-btn'),
   cdAllDoneCard: document.getElementById('cd-all-done-card'),
   cdAllDoneSub: document.getElementById('cd-all-done-sub'),
   cdResetClock: document.getElementById('cd-reset-clock'),
@@ -145,6 +152,7 @@ const el = {
   cdQueueSection: document.getElementById('cd-queue-section'),
   cdQueueCount: document.getElementById('cd-queue-count'),
   cdQueueList: document.getElementById('cd-queue-list'),
+  cdAnchorsHeading: document.getElementById('cd-anchors-heading'),
   cdOpenWrappedBtn: document.getElementById('cd-open-wrapped-btn'),
   cdAnchorsGrid: document.getElementById('cd-anchors-grid'),
 
@@ -207,6 +215,8 @@ const el = {
   goalMinutesInput: document.getElementById('goal-minutes-input'),
   goalTagInput: document.getElementById('goal-tag-input'),
   goalMvwInput: document.getElementById('goal-mvw-input'),
+  goalStartInput: document.getElementById('goal-start-input'),
+  goalEndInput: document.getElementById('goal-end-input'),
 
   // Routine Modal
   routineModal: document.getElementById('routine-modal'),
@@ -765,6 +775,10 @@ function renderCountdownView(cycle, forceRebuild = false) {
     });
   }
 
+  if (el.cdPhaseTimer && data.phaseInfo) {
+    el.cdPhaseTimer.textContent = `${data.phaseInfo.nextChangeLabel} ${formatHMS(data.phaseInfo.nextChangeSeconds).formatted}`;
+  }
+
   const cleared = data.completedCount + data.skippedCount;
   const ratio = data.totalCount > 0 ? Math.min(1, cleared / data.totalCount) : 0;
   el.cdProgressLabel.textContent = `${data.completedCount} of ${data.totalCount} cleared`;
@@ -777,8 +791,12 @@ function renderCountdownView(cycle, forceRebuild = false) {
   const signature = [
     cycle.effectiveDateKey,
     cycle.dayType,
+    state.settings.dayOverride,
     state.settings.energy,
     state.settings.cutoffTime,
+    data.phaseInfo?.id,
+    data.cutoffBudget?.isPastCutoff,
+    data.cutoffBudget?.fitsAllBeforeCutoff,
     data.completedCount,
     data.skippedCount,
     data.queue.map((q) => `${q.goalId}:${q.state}:${q.isMvw}:${q.fitsInWindow}`).join('|'),
@@ -787,6 +805,49 @@ function renderCountdownView(cycle, forceRebuild = false) {
 
   const needsRebuild = forceRebuild || signature !== lastCountdownSignature;
   lastCountdownSignature = signature;
+
+  if (needsRebuild) {
+    if (el.cdDayBadge) {
+      el.cdDayBadge.textContent = cycle.badgeText;
+      el.cdDayBadge.classList.toggle('is-shift', cycle.dayType === 'shift');
+      el.cdDayBadge.classList.toggle('is-off', cycle.dayType === 'off');
+    }
+    for (const pill of el.cdDayModePills) {
+      pill.classList.toggle('is-active', pill.dataset.cdOverride === state.settings.dayOverride);
+    }
+    if (el.cdPhaseBadge && data.phaseInfo) {
+      el.cdPhaseBadge.textContent = data.phaseInfo.badge;
+      el.cdPhaseLabel.textContent = data.phaseInfo.label;
+    }
+    if (el.cdBudgetPill) {
+      let budgetText = '';
+      let isTight = false;
+      if (cycle.dayType === 'shift') {
+        if (data.pendingCount === 0) {
+          budgetText = `All pre-${formatHHMM(state.settings.cutoffTime || '16:00')} Shift Day tasks complete!`;
+        } else if (data.cutoffBudget.isPastCutoff) {
+          budgetText = `Past ${formatHHMM(state.settings.cutoffTime || '16:00')} prep cutoff — work prep, commute & 6 PM–6 AM shift`;
+          isTight = true;
+        } else if (data.cutoffBudget.fitsAllBeforeCutoff) {
+          budgetText = `${data.pendingCount} task${data.pendingCount === 1 ? '' : 's'} (${formatDurationMinutes(data.cutoffBudget.totalRemainingMinutes)}) fit inside ${formatDurationMinutes(data.cutoffBudget.availableMinutesBeforeCutoff)} before ${formatHHMM(state.settings.cutoffTime || '16:00')} prep`;
+        } else {
+          budgetText = `${formatDurationMinutes(data.cutoffBudget.totalRemainingMinutes)} left exceeds ${formatDurationMinutes(data.cutoffBudget.availableMinutesBeforeCutoff)} before ${formatHHMM(state.settings.cutoffTime || '16:00')} — use 5m MVW`;
+          isTight = true;
+        }
+      } else {
+        budgetText =
+          data.pendingCount === 0
+            ? 'All Day Off goals complete!'
+            : `${data.pendingCount} Day Off task${data.pendingCount === 1 ? '' : 's'} · ${formatDurationMinutes(data.remainingMinutes)} scheduled today`;
+      }
+      el.cdBudgetPill.textContent = budgetText;
+      el.cdBudgetPill.classList.toggle('is-tight', isTight);
+    }
+    if (el.cdAnchorsHeading) {
+      el.cdAnchorsHeading.textContent =
+        cycle.dayType === 'shift' ? 'Shift Day Anchors (7 AM → 6 PM)' : 'Day Off Schedule';
+    }
+  }
 
   if (data.pendingCount === 0 || !data.nextTask) {
     el.cdHeroCard.classList.add('hidden');
@@ -1156,9 +1217,15 @@ function escapeHtml(str) {
 }
 
 // --- Skip Accountability Modal ---
-function openSkipModal() {
+function openSkipModal(optionalGoalId = null) {
   const cycle = getCycle();
-  const { goal } = getActiveFocusGoal(cycle);
+  let goal = null;
+  if (typeof optionalGoalId === 'string' && optionalGoalId) {
+    const dayGoals = state.goals[cycle.dayType] || [];
+    goal = dayGoals.find((g) => g.id === optionalGoalId) || null;
+  } else {
+    goal = getActiveFocusGoal(cycle).goal;
+  }
   if (!goal) return;
 
   skipModalState = { goalId: goal.id, reason: null };
@@ -1244,6 +1311,8 @@ function openGoalModal(goal = null, defaultList = activeGoalsTab || getCycle().d
     el.goalMinutesInput.value = String(goal.baseMinutes);
     el.goalTagInput.value = goal.tag;
     el.goalMvwInput.value = goal.mvwNote;
+    if (el.goalStartInput) el.goalStartInput.value = goal.scheduledStart || '';
+    if (el.goalEndInput) el.goalEndInput.value = goal.scheduledEnd || '';
   } else {
     el.goalModalTitle.textContent = 'Add Daily Goal';
     el.goalEditId.value = '';
@@ -1253,6 +1322,8 @@ function openGoalModal(goal = null, defaultList = activeGoalsTab || getCycle().d
     el.goalMinutesInput.value = defaultList === 'shift' ? '15' : '30';
     el.goalTagInput.value = '';
     el.goalMvwInput.value = '';
+    if (el.goalStartInput) el.goalStartInput.value = '';
+    if (el.goalEndInput) el.goalEndInput.value = '';
   }
   el.goalModal.classList.remove('hidden');
   el.goalTitleInput.focus();
@@ -1445,13 +1516,13 @@ function restoreMissedStreak() {
   showToast(`Flame restored to ${updated.currentStreak} days!`);
 }
 
-// --- 8-Day Shift Wrapped Story Modal ---
+// --- 8-Day Shift Wrapped Story Modal (5 Slides) ---
 function renderWrappedSlide() {
   const cycle = getCycle();
   const wrapped = computeEightDayWrapped(state, cycle.effectiveDateKey);
 
   el.wrappedProgressBars.innerHTML = '';
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     const bar = document.createElement('button');
     bar.type = 'button';
     bar.className = `wrapped-bar-btn${i < activeWrappedSlide ? ' is-passed' : ''}${i === activeWrappedSlide ? ' is-active' : ''}`;
@@ -1463,61 +1534,93 @@ function renderWrappedSlide() {
     el.wrappedProgressBars.appendChild(bar);
   }
 
-  el.wrappedStepLabel.textContent = `${activeWrappedSlide + 1} / 4`;
+  el.wrappedStepLabel.textContent = `${activeWrappedSlide + 1} / 5`;
   el.wrappedPrevBtn.disabled = activeWrappedSlide === 0;
-  el.wrappedNextBtn.textContent = activeWrappedSlide === 3 ? 'Done ✓' : 'Next ›';
+  el.wrappedNextBtn.textContent = activeWrappedSlide === 4 ? 'Done ✓' : 'Next ›';
+  el.wrappedStage.dataset.slide = String(activeWrappedSlide);
 
   if (activeWrappedSlide === 0) {
+    const maxDayWins = Math.max(1, ...wrapped.days.map((d) => d.wins || 0));
+    const barsHtml = wrapped.days
+      .map((d) => {
+        const pct = d.wins > 0 ? Math.max(22, Math.round((d.wins / maxDayWins) * 100)) : 10;
+        const typeCls = d.dayType === 'shift' ? 'is-shift' : 'is-off';
+        return `
+          <div class="wrapped-day-col ${typeCls}" title="${escapeHtml(d.shortDate)}: ${d.wins} wins">
+            <div class="wrapped-bar-track">
+              <div class="wrapped-bar-fill${d.wins > 0 ? ' is-active' : ''}" style="height:${pct}%"></div>
+            </div>
+            <span class="wrapped-day-code">${escapeHtml(d.phaseTag)}</span>
+          </div>`;
+      })
+      .join('');
+
     el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">Your 8-Day Cycle Identity</p>
+      <p class="wrapped-eyebrow">1 · 8-Day Cycle Snapshot</p>
       <h3 class="wrapped-persona-title">${escapeHtml(wrapped.persona.title)}</h3>
-      <p class="wrapped-hero-stat">${wrapped.activeDays}/8 <span style="font-size:1.1rem;font-weight:700;color:var(--muted);">active days</span></p>
-      <p class="wrapped-sub">${escapeHtml(wrapped.persona.tagline)}</p>
+      <p class="wrapped-hero-stat">${wrapped.activeDays}/8 <span style="font-size:1.05rem;font-weight:700;color:var(--muted);">days · ${wrapped.consistencyPct}%</span></p>
+      <div class="wrapped-day-bars">${barsHtml}</div>
       <div class="wrapped-stat-pills">
-        <span class="queue-pill">${wrapped.totalWins} Total Wins</span>
+        <span class="queue-pill">${wrapped.totalWins} Wins</span>
         <span class="queue-pill">${wrapped.fullWins} Full</span>
         <span class="queue-pill">${wrapped.mvwWins} MVW</span>
       </div>
     `;
   } else if (activeWrappedSlide === 1) {
-    const topCats = wrapped.categories.slice(0, 4);
-    const catsHtml =
-      topCats.length > 0
-        ? topCats
-            .map(
-              (cat) => `
-          <div class="wrapped-cat-row">
-            <div class="wrapped-cat-meta">
-              <span>${escapeHtml(cat.name)}</span>
-              <span>${formatDurationMinutes(cat.minutes)} (${cat.percent}%)</span>
-            </div>
-            <div class="wrapped-cat-track">
-              <div class="wrapped-cat-fill" style="width:${Math.max(8, cat.percent)}%"></div>
-            </div>
-          </div>`
-            )
-            .join('')
-        : `<p class="wrapped-sub">Complete a timer or Mark Done on a goal to see your category time split here.</p>`;
+    const peakHtml = wrapped.peakDay
+      ? `<strong>Peak Day:</strong> ${escapeHtml(wrapped.peakDay.weekday)}, ${escapeHtml(wrapped.peakDay.shortDate)} (${escapeHtml(wrapped.peakDay.phaseTag)}) — ${wrapped.peakDay.wins} wins · ${escapeHtml(formatDurationMinutes(wrapped.peakDay.minutes))}`
+      : 'No peak day yet — log your first win today to claim the crown.';
 
     el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">Time Invested (Last 8 Days)</p>
-      <p class="wrapped-hero-stat">${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
-      <div class="wrapped-cat-list">${catsHtml}</div>
+      <p class="wrapped-eyebrow">2 · 4-On Shift vs 4-Off Battle</p>
+      <div class="wrapped-split-grid">
+        <div class="wrapped-split-card is-shift">
+          <span>4-On Night Shifts</span>
+          <strong>${wrapped.shiftStats.wins} wins</strong>
+          <small>${wrapped.shiftStats.activeDays}/${wrapped.shiftStats.totalDays} days · ${escapeHtml(formatDurationMinutes(wrapped.shiftStats.minutes))}</small>
+        </div>
+        <div class="wrapped-split-card is-off">
+          <span>4-Off Recovery Days</span>
+          <strong>${wrapped.offStats.wins} wins</strong>
+          <small>${wrapped.offStats.activeDays}/${wrapped.offStats.totalDays} days · ${escapeHtml(formatDurationMinutes(wrapped.offStats.minutes))}</small>
+        </div>
+      </div>
+      <div class="wrapped-peak-banner">${peakHtml}</div>
+      <p class="wrapped-sub">Shift Days protect consistency before 4 PM; Days Off drive deep Security+ &amp; HTB growth.</p>
     `;
   } else if (activeWrappedSlide === 2) {
+    const pillarsHtml = wrapped.pillars
+      .map(
+        (p) => `
+        <div class="wrapped-cat-row">
+          <div class="wrapped-cat-meta">
+            <span>${escapeHtml(p.name)}</span>
+            <span>${escapeHtml(formatDurationMinutes(p.minutes))} (${p.wins} win${p.wins === 1 ? '' : 's'})</span>
+          </div>
+          <div class="wrapped-cat-track">
+            <div class="wrapped-cat-fill" style="width:${p.minutes > 0 ? Math.max(10, p.percent) : 4}%"></div>
+          </div>
+        </div>`
+      )
+      .join('');
+
+    el.wrappedStage.innerHTML = `
+      <p class="wrapped-eyebrow">3 · Core Tracks &amp; Security+ Goal</p>
+      <p class="wrapped-hero-stat">${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
+      <span class="wrapped-exam-pill">Security+ Jan Target · ${wrapped.daysToSecPlusJan} days left</span>
+      <div class="wrapped-cat-list">${pillarsHtml}</div>
+    `;
+  } else if (activeWrappedSlide === 3) {
     const skipTitle = wrapped.topSkipReason
       ? `${escapeHtml(wrapped.topSkipReason.reason)} (${wrapped.topSkipReason.count}x)`
       : 'Zero full skips logged';
-    const skipAdvice = wrapped.topSkipReason
-      ? 'ShiftFocus shrunk friction with 5-min Minimum Viable Wins so your streak kept moving.'
-      : 'Clean execution — whenever energy dipped, you protected the streak!';
 
     el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">Friction &amp; Clutch Saves</p>
-      <p class="wrapped-hero-stat">${wrapped.mvwWins} <span style="font-size:1.1rem;font-weight:700;color:var(--muted);">MVW saves</span></p>
+      <p class="wrapped-eyebrow">4 · Grit, Skips &amp; Next-Cycle Move</p>
+      <p class="wrapped-hero-stat">${wrapped.mvwWins} <span style="font-size:1.05rem;font-weight:700;color:var(--muted);">MVW saves</span></p>
       <div class="wrapped-insight-box">
-        <strong>#1 Skip Trigger: ${skipTitle}</strong>
-        <p class="wrapped-sub">${skipAdvice}</p>
+        <strong>#1 Blocker: ${skipTitle}</strong>
+        <p class="wrapped-sub">${escapeHtml(wrapped.coachingTip)}</p>
       </div>
       <div class="wrapped-stat-pills">
         <span class="queue-pill">${wrapped.savedDays} Streak Save${wrapped.savedDays === 1 ? '' : 's'} used</span>
@@ -1526,13 +1629,24 @@ function renderWrappedSlide() {
     `;
   } else {
     el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">Flame &amp; Cyber Companion</p>
-      <p class="wrapped-hero-stat" style="color:${wrapped.flame.flameColor}">${wrapped.streakDays}d <span style="font-size:1.1rem;font-weight:800;">${escapeHtml(wrapped.flame.label)}</span></p>
-      <div class="wrapped-insight-box">
-        <strong>${escapeHtml(wrapped.petName)} · ${escapeHtml(wrapped.pet.name)}</strong>
-        <p class="wrapped-sub">${escapeHtml(wrapped.pet.hint)}</p>
+      <p class="wrapped-eyebrow">5 · Your 8-Day Summary Card</p>
+      <div class="wrapped-collector-card">
+        <div class="wrapped-collector-row">
+          <div>
+            <h3 class="wrapped-persona-title">${escapeHtml(wrapped.persona.title)}</h3>
+            <p class="wrapped-sub">${wrapped.activeDays}/8 Active · ${wrapped.totalWins} Wins · ${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
+          </div>
+          <span class="wrapped-grade-pill">${escapeHtml(wrapped.grade)}</span>
+        </div>
+        <div class="wrapped-collector-pet">
+          <div class="pet-avatar-btn" style="pointer-events:none;">${getPetSvg(wrapped.pet.stage, wrapped.flame.flameColor)}</div>
+          <div>
+            <strong style="color:${wrapped.flame.flameColor}">${wrapped.streakDays}d ${escapeHtml(wrapped.flame.label)}</strong>
+            <p class="wrapped-sub">${escapeHtml(wrapped.petName)} · ${escapeHtml(wrapped.pet.name)}</p>
+          </div>
+        </div>
       </div>
-      <p class="wrapped-sub">Ready for the next 4-on / 4-off block. Share your cycle stats or lock in your next rep!</p>
+      <p class="wrapped-sub">Tap <strong>Copy Summary for Discord</strong> below to share your 8-day run.</p>
     `;
   }
 }
@@ -1658,6 +1772,8 @@ function handleGoalFormSubmit(event) {
   const tag = el.goalTagInput.value.trim() || 'Focus';
   const mvwNote =
     el.goalMvwInput.value.trim() || 'Do just 5 minutes to keep your momentum alive.';
+  const scheduledStart = el.goalStartInput?.value || null;
+  const scheduledEnd = el.goalEndInput?.value || null;
   const editId = el.goalEditId.value;
 
   if (editId) {
@@ -1668,6 +1784,8 @@ function handleGoalFormSubmit(event) {
       target.baseMinutes = baseMinutes;
       target.tag = tag;
       target.mvwNote = mvwNote;
+      target.scheduledStart = scheduledStart;
+      target.scheduledEnd = scheduledEnd;
     }
     showToast('Goal updated.');
   } else {
@@ -1676,6 +1794,8 @@ function handleGoalFormSubmit(event) {
       title,
       baseMinutes,
       tag,
+      scheduledStart,
+      scheduledEnd,
       mvwNote
     };
     state.goals[listType].push(newGoal);
@@ -1788,6 +1908,25 @@ function bindEvents() {
       if (id) focusGoalById(id, true);
     });
   }
+  if (el.cdHeroSkipBtn) {
+    el.cdHeroSkipBtn.addEventListener('click', () => {
+      const id = el.cdHeroCard?.dataset.goalId;
+      if (id) openSkipModal(id);
+    });
+  }
+  for (const pill of el.cdDayModePills) {
+    pill.addEventListener('click', () => {
+      const nextMode = pill.dataset.cdOverride;
+      if (!nextMode) return;
+      state.settings.dayOverride = nextMode;
+      activeRoutineTab = getCycle().dayType;
+      activeGoalsTab = getCycle().dayType;
+      selectedFocusIndex = 0;
+      saveState(state);
+      renderAll();
+      syncTimerToActiveGoal(true);
+    });
+  }
   if (el.cdQueueList) {
     el.cdQueueList.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-cd-action]');
@@ -1812,7 +1951,7 @@ function bindEvents() {
     }
   });
   el.wrappedNextBtn.addEventListener('click', () => {
-    if (activeWrappedSlide < 3) {
+    if (activeWrappedSlide < 4) {
       activeWrappedSlide += 1;
       renderWrappedSlide();
     } else {
