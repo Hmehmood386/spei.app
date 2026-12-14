@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="description" content="Dark-mode Daily Action Planner PWA for 4-on/4-off 6 PM to 6 AM night shifts.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ShiftFocus — Daily Action Planner</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-energy="normal" data-theme="cyber_lime">
+  <div class="app-shell">
+    <!-- Compact Top Status Header -->
+    <header class="app-header">
+      <div class="header-top">
+        <div class="brand">
+          <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28">
+          <div class="brand-text">
+            <h1 class="app-title">ShiftFocus</h1>
+            <p class="date-subtitle" id="effective-date-label">Shift Day</p>
+          </div>
+        </div>
+        <button type="button" class="shift-pill" id="shift-pill-btn" title="Adjust shift settings">
+          <span class="shift-pill-dot" aria-hidden="true"></span>
+          <span id="shift-badge-text">Shift Day 1/4</span>
+        </button>
+      </div>
+
+      <!-- 8-Day 4-On / 4-Off Strip -->
+      <div class="cycle-strip" id="cycle-strip" aria-label="8-day shift cycle"></div>
+
+      <!-- Energy Selector -->
+      <div class="energy-bar" role="radiogroup" aria-label="Current energy level">
+        <button type="button" class="energy-btn" data-energy-option="exhausted" role="radio" aria-checked="false">
+          <span class="energy-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><line x1="6" y1="11" x2="6" y2="13"/></svg>
+          </span>
+          <span class="energy-name">Exhausted</span>
+        </button>
+        <button type="button" class="energy-btn is-active" data-energy-option="normal" role="radio" aria-checked="true">
+          <span class="energy-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </span>
+          <span class="energy-name">Normal</span>
+        </button>
+        <button type="button" class="energy-btn" data-energy-option="locked_in" role="radio" aria-checked="false">
+          <span class="energy-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+          </span>
+          <span class="energy-name">Locked In</span>
+        </button>
+      </div>
+      <p class="energy-hint" id="energy-hint">Standard durations (100%)</p>
+
+      <!-- Completion Ring & Streak Summary -->
+      <section class="stats-strip" aria-label="Daily progress and streak">
+        <div class="completion-card">
+          <div class="ring-wrap">
+            <svg class="progress-ring" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+              <defs>
+                <linearGradient id="completion-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="var(--accent)"/>
+                  <stop offset="100%" stop-color="var(--accent-2)"/>
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="24" cy="24" r="19" stroke-width="4.5" fill="none"/>
+              <circle class="ring-fill" id="completion-ring-circle" cx="24" cy="24" r="19" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+            </svg>
+            <span class="ring-value" id="completion-ring-text">0/0</span>
+          </div>
+          <div class="stat-meta">
+            <span class="stat-label">Today's Wins</span>
+            <span class="stat-sub" id="completion-sub">0 completed</span>
+          </div>
+        </div>
+
+        <button type="button" class="streak-card" id="streak-card-btn" data-flame-stage="unlit" aria-label="Open interactive streak and momentum hub">
+          <div class="streak-top-row">
+            <div class="streak-main">
+              <span class="streak-fire" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path class="flame-outer" d="M12.3 2.2c.4 3.9-3.2 5.8-3.2 9.7a5.1 5.1 0 0 0 10.2 0c0-3-1.9-5.1-3-7-1 1.9-2 2.4-2.9 1.9-.5-1.3-.1-3-.1-4.6Z" fill="currentColor"/>
+                  <path class="flame-inner" d="M12.4 9.2c.2 1.8-1.4 2.7-1.4 4.5a2.3 2.3 0 0 0 4.6 0c0-1.4-.9-2.4-1.4-3.3-.4.8-.9 1.1-1.3.9-.2-.6-.1-1.3-.5-2.1Z"/>
+                </svg>
+              </span>
+              <span class="streak-count" id="streak-count">0</span>
+              <span class="streak-unit" id="streak-unit">day</span>
+            </div>
+            <span class="streak-status-pill" id="streak-status-pill">Start</span>
+          </div>
+          <div class="streak-mini-dots" id="streak-mini-dots" aria-hidden="true"></div>
+          <div class="stat-sub" id="streak-sub">Best: 0 · 1 Save</div>
+        </button>
+      </section>
+    </header>
+
+    <!-- Main View Container -->
+    <main class="app-main">
+      <!-- TAB 1: FOCUS VIEW -->
+      <section id="view-focus" class="view-panel is-active" aria-labelledby="nav-focus">
+        <div id="focus-card-container" class="focus-card">
+          <div class="focus-card-head">
+            <span class="queue-pill" id="focus-queue-pill">Next Action · 1 of 3</span>
+            <div class="queue-nav" id="queue-nav">
+              <button type="button" class="icon-btn theme-dot-btn" id="theme-cycle-btn" title="Switch accent color" aria-label="Switch accent color">
+                <span class="theme-dot-swatch" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="icon-btn" id="prev-task-btn" aria-label="Previous pending task">‹</button>
+              <button type="button" class="icon-btn" id="next-task-btn" aria-label="Next pending task">›</button>
+            </div>
+          </div>
+
+          <div class="focus-task-meta">
+            <span class="task-tag" id="focus-task-tag">Security+</span>
+            <span class="mvw-badge hidden" id="focus-mvw-badge">MVW · 5 min win</span>
+          </div>
+
+          <h2 class="focus-task-title" id="focus-task-title">10 Security+ Practice Questions</h2>
+          <p class="focus-mvw-note hidden" id="focus-mvw-note"></p>
+
+          <div class="duration-row">
+            <span class="duration-scaled" id="focus-scaled-duration">15 min target</span>
+            <span class="duration-base hidden" id="focus-base-duration">15 min</span>
+          </div>
+
+          <!-- Countdown Timer -->
+          <div class="timer-block">
+            <div class="timer-dial" id="timer-dial">
+              <div class="timer-halo" aria-hidden="true"></div>
+              <svg class="timer-svg" viewBox="0 0 180 180" width="192" height="192" aria-hidden="true">
+                <defs>
+                  <linearGradient id="timer-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--accent)"/>
+                    <stop offset="100%" stop-color="var(--accent-2)"/>
+                  </linearGradient>
+                </defs>
+                <circle class="timer-track" cx="90" cy="90" r="80" stroke-width="7.5" fill="none"/>
+                <circle class="timer-arc" id="timer-arc" cx="90" cy="90" r="80" stroke-width="7.5" fill="none" stroke-linecap="round"/>
+              </svg>
+              <div class="timer-center">
+                <div class="timer-display" id="timer-display" aria-live="off">15:00</div>
+                <div class="timer-status" id="timer-status">Ready to start</div>
+              </div>
+            </div>
+
+            <!-- Timer Preset Chips -->
+            <div class="preset-row" role="group" aria-label="Timer duration presets">
+              <button type="button" class="preset-chip" data-preset="starter">5m Starter</button>
+              <button type="button" class="preset-chip" data-preset="sprint">15m Sprint</button>
+              <button type="button" class="preset-chip is-selected" data-preset="goal">Goal Time</button>
+              <button type="button" class="preset-chip" id="toggle-custom-timer-btn" data-preset="custom" aria-expanded="false">Custom</button>
+            </div>
+
+            <!-- Collapsible Custom Duration Bar -->
+            <form class="custom-timer-bar hidden" id="custom-timer-form">
+              <label class="custom-field">
+                <span>Min</span>
+                <input type="number" id="custom-min-input" min="0" max="180" value="10" inputmode="numeric">
+              </label>
+              <label class="custom-field">
+                <span>Sec</span>
+                <input type="number" id="custom-sec-input" min="0" max="59" value="0" inputmode="numeric">
+              </label>
+              <button type="submit" class="btn btn-secondary btn-sm" id="apply-custom-timer-btn">Set</button>
+            </form>
+          </div>
+
+          <!-- Primary & Secondary Action Buttons -->
+          <div class="focus-actions">
+            <button type="button" class="btn btn-primary btn-hero" id="timer-start-btn">Start Focus</button>
+            <div class="secondary-actions">
+              <button type="button" class="btn btn-success" id="complete-task-btn">Mark Done</button>
+              <button type="button" class="btn btn-ghost" id="timer-reset-btn">Reset</button>
+              <button type="button" class="btn btn-warning-outline" id="skip-task-btn">Skip</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty / All Complete State -->
+        <div id="focus-done-container" class="focus-done-card hidden">
+          <div class="done-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <h2 id="focus-done-title">All Today's Goals Handled</h2>
+          <p class="muted-text" id="focus-done-desc">You protected your streak and finished your queue for this shift cycle day.</p>
+          <div class="done-summary-pills" id="done-summary-pills"></div>
+          <div class="done-actions">
+            <button type="button" class="btn btn-primary" id="done-add-goal-btn">+ Add Bonus Goal</button>
+            <button type="button" class="btn btn-ghost" id="done-manage-goals-btn">Review Today's Goals</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DAILY ROUTINE VIEW -->
+      <section id="view-routine" class="view-panel" aria-labelledby="nav-routine">
+        <div class="panel-header">
+          <div class="segmented-control" role="tablist" aria-label="Routine day type">
+            <button type="button" class="seg-btn is-active" id="routine-tab-shift" data-routine-list="shift" role="tab" aria-selected="true">Shift Days</button>
+            <button type="button" class="seg-btn" id="routine-tab-off" data-routine-list="off" role="tab" aria-selected="false">Days Off</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="add-routine-btn">+ Add Block</button>
+        </div>
+
+        <div class="routine-summary-card">
+          <div class="routine-summary-head">
+            <strong id="routine-summary-title">Shift Day Blueprint (7 AM Home → 5 PM Leave)</strong>
+          </div>
+          <p class="panel-note" id="routine-summary-note">Home 7:00 AM · Sleep 7:30–2:30 PM · Calisthenics &amp; Study done by 4:00 PM · Prep 4–5 PM · Work 6 PM–6 AM</p>
+        </div>
+
+        <div class="routine-timeline" id="routine-list"></div>
+      </section>
+
+      <!-- TAB 3: GOALS VIEW -->
+      <section id="view-goals" class="view-panel" aria-labelledby="nav-goals">
+        <div class="panel-header">
+          <div class="segmented-control" role="tablist" aria-label="Goal list day type">
+            <button type="button" class="seg-btn is-active" id="goals-tab-shift" data-goals-list="shift" role="tab" aria-selected="true">Shift Days</button>
+            <button type="button" class="seg-btn" id="goals-tab-off" data-goals-list="off" role="tab" aria-selected="false">Days Off</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="add-goal-btn">+ Add Goal</button>
+        </div>
+
+        <p class="panel-note" id="goals-list-note">Lightweight maintenance goals for 6 PM – 6 AM work days.</p>
+
+        <div class="goals-list" id="goals-list"></div>
+      </section>
+
+      <!-- TAB 3: SHIFT & BACKUP VIEW -->
+      <section id="view-settings" class="view-panel" aria-labelledby="nav-settings">
+        <div class="settings-card">
+          <h2 class="card-title">Color Theme</h2>
+          <p class="muted-text">Carbon obsidian canvas with your choice of accent color.</p>
+          <div class="theme-swatch-grid" role="radiogroup" aria-label="App color theme">
+            <button type="button" class="theme-swatch-btn is-active" data-theme-option="cyber_lime" role="radio" aria-checked="true">
+              <span class="swatch-preview swatch-cyber_lime" aria-hidden="true"></span>
+              <span>Cyber Lime</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-option="crimson" role="radio" aria-checked="false">
+              <span class="swatch-preview swatch-crimson" aria-hidden="true"></span>
+              <span>Crimson</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-option="stealth_mono" role="radio" aria-checked="false">
+              <span class="swatch-preview swatch-stealth_mono" aria-hidden="true"></span>
+              <span>Stealth Mono</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-option="solar_amber" role="radio" aria-checked="false">
+              <span class="swatch-preview swatch-solar_amber" aria-hidden="true"></span>
+              <span>Solar Amber</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-option="electric_violet" role="radio" aria-checked="false">
+              <span class="swatch-preview swatch-electric_violet" aria-hidden="true"></span>
+              <span>Violet</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="card-title">4-On / 4-Off Shift Cycle</h2>
+          <p class="muted-text">6 PM – 6 AM night shift rollover happens at 6:00 AM so overnight hours stay on the same shift day.</p>
+
+          <div class="field-grid">
+            <label class="form-field">
+              <span>Cycle Start Date (Shift Day 1)</span>
+              <input type="date" id="shift-start-input">
+            </label>
+
+            <label class="form-field">
+              <span>Day Override</span>
+              <select id="day-override-select">
+                <option value="auto">Auto (4-On / 4-Off)</option>
+                <option value="shift">Force Shift Day</option>
+                <option value="off">Force Day Off</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="preview-block">
+            <h3 class="sub-heading">Next 8 Days</h3>
+            <div class="upcoming-grid" id="upcoming-calendar"></div>
+          </div>
+
+          <div class="preview-block">
+            <h3 class="sub-heading">Shift Schedule Anchors</h3>
+            <div class="anchor-grid">
+              <label class="form-field">
+                <span>Home</span>
+                <input type="time" id="anchor-home-input" value="07:00">
+              </label>
+              <label class="form-field">
+                <span>Leave</span>
+                <input type="time" id="anchor-leave-input" value="17:00">
+              </label>
+              <label class="form-field">
+                <span>Work Start</span>
+                <input type="time" id="anchor-shift-input" value="18:00">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="card-title">Notifications & Audio</h2>
+          <div class="notif-status-row">
+            <span class="muted-text">Browser Permission:</span>
+            <span class="status-pill" id="notif-permission-badge">Checking...</span>
+          </div>
+
+          <label class="switch-row">
+            <div>
+              <strong>Browser Notification Nudges</strong>
+              <span class="switch-sub">Timer completion alert & pre-shift nudge while open</span>
+            </div>
+            <span class="toggle-switch">
+              <input type="checkbox" id="notif-enabled-toggle">
+              <span class="toggle-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <label class="form-field">
+            <span>Pre-Shift / Daily Nudge Time</span>
+            <input type="time" id="notif-time-input" value="14:45">
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>Timer Completion Chime</strong>
+              <span class="switch-sub">Soft synthesized audio tone when timer hits 00:00</span>
+            </div>
+            <span class="toggle-switch">
+              <input type="checkbox" id="sound-enabled-toggle" checked>
+              <span class="toggle-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <button type="button" class="btn btn-secondary" id="test-notif-btn">Send Test Nudge</button>
+        </div>
+
+        <div class="settings-card">
+          <h2 class="card-title">Backup & Data</h2>
+          <p class="muted-text">All goals, streak history, and settings stay offline in your browser's localStorage.</p>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-secondary" id="export-json-btn">Export JSON Backup</button>
+            <label class="btn btn-secondary file-btn" for="import-json-input">
+              Import JSON Backup
+              <input type="file" id="import-json-input" accept=".json,application/json" class="sr-only">
+            </label>
+            <button type="button" class="btn btn-danger-outline" id="reset-defaults-btn">Reset to Sample Goals &amp; Routine</button>
+          </div>
+          <p class="backup-status muted-text" id="backup-status" role="status"></p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Bottom Navigation Dock -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-btn is-active" id="nav-focus" data-view="focus">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+        </span>
+        <span class="nav-label">Focus</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-routine" data-view="routine">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+        </span>
+        <span class="nav-label">Routine</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-goals" data-view="goals">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><polyline points="4 6 5 7 7 5"/><polyline points="4 12 5 13 7 11"/><polyline points="4 18 5 19 7 17"/></svg>
+        </span>
+        <span class="nav-label">Goals</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-settings" data-view="settings">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </span>
+        <span class="nav-label">Shift</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Skip Accountability Modal -->
+  <div class="modal-backdrop hidden" id="skip-modal" role="dialog" aria-modal="true" aria-labelledby="skip-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="skip-modal-title">Hold on — why skip?</h2>
+        <button type="button" class="icon-btn" id="close-skip-modal-btn" aria-label="Close skip dialog">✕</button>
+      </div>
+      <p class="muted-text" id="skip-task-name"></p>
+
+      <div class="skip-step">
+        <p class="step-label">1. Pick a quick reason:</p>
+        <div class="reason-grid" role="radiogroup" aria-label="Skip reason">
+          <button type="button" class="reason-btn" data-skip-reason="Too tired">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span>Too tired</span>
+          </button>
+          <button type="button" class="reason-btn" data-skip-reason="No time">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span>No time</span>
+          </button>
+          <button type="button" class="reason-btn" data-skip-reason="Distracted">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/></svg>
+            <span>Distracted</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mvw-offer hidden" id="mvw-offer-box">
+        <div class="mvw-offer-head">
+          <span class="mvw-pill">5-Min Minimum Viable Win</span>
+        </div>
+        <p class="mvw-offer-copy" id="mvw-offer-copy">Before skipping completely, shrink this to just 5 minutes to keep your streak alive:</p>
+        <p class="mvw-offer-step" id="mvw-offer-step"></p>
+        <button type="button" class="btn btn-primary btn-full" id="accept-mvw-btn">Shrink to 5-Min Win & Start</button>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="cancel-skip-btn">Back to Focus</button>
+        <button type="button" class="btn btn-warning-outline" id="confirm-full-skip-btn" disabled>Full Skip Anyway</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Goal Modal -->
+  <div class="modal-backdrop hidden" id="goal-modal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
+    <form class="modal-card" id="goal-form">
+      <div class="modal-head">
+        <h2 id="goal-modal-title">Add Daily Goal</h2>
+        <button type="button" class="icon-btn" id="close-goal-modal-btn" aria-label="Close goal dialog">✕</button>
+      </div>
+
+      <input type="hidden" id="goal-edit-id" value="">
+
+      <label class="form-field">
+        <span>Goal Title</span>
+        <input type="text" id="goal-title-input" maxlength="80" required placeholder="e.g., 10 Security+ Practice Questions">
+      </label>
+
+      <div class="field-grid">
+        <label class="form-field">
+          <span>Applies To</span>
+          <select id="goal-daytype-select">
+            <option value="shift">Shift Days (6 PM – 6 AM)</option>
+            <option value="off">Days Off</option>
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Base Minutes</span>
+          <input type="number" id="goal-minutes-input" min="1" max="240" value="15" required inputmode="numeric">
+        </label>
+      </div>
+
+      <label class="form-field">
+        <span>Category Tag</span>
+        <input type="text" id="goal-tag-input" maxlength="24" placeholder="e.g., Security+, HTB SOC, Recovery">
+      </label>
+
+      <label class="form-field">
+        <span>5-Min Minimum Viable Win (Fallback)</span>
+        <input type="text" id="goal-mvw-input" maxlength="110" placeholder="e.g., Answer just 3 quick questions">
+      </label>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="cancel-goal-btn">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-goal-btn">Save Goal</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Add / Edit Routine Block Modal -->
+  <div class="modal-backdrop hidden" id="routine-modal" role="dialog" aria-modal="true" aria-labelledby="routine-modal-title">
+    <form class="modal-card" id="routine-form">
+      <div class="modal-head">
+        <h2 id="routine-modal-title">Add Routine Block</h2>
+        <button type="button" class="icon-btn" id="close-routine-modal-btn" aria-label="Close routine dialog">✕</button>
+      </div>
+
+      <input type="hidden" id="routine-edit-id" value="">
+
+      <label class="form-field">
+        <span>Block Title</span>
+        <input type="text" id="routine-title-input" maxlength="80" required placeholder="e.g., Pre-Shift Calisthenics (15m)">
+      </label>
+
+      <div class="field-grid">
+        <label class="form-field">
+          <span>Applies To</span>
+          <select id="routine-daytype-select">
+            <option value="shift">Shift Days</option>
+            <option value="off">Days Off</option>
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Category</span>
+          <input type="text" id="routine-category-input" maxlength="24" placeholder="e.g., Calisthenics, Sleep, Security+">
+        </label>
+      </div>
+
+      <div class="field-grid">
+        <label class="form-field">
+          <span>Start Time</span>
+          <input type="time" id="routine-start-input" value="14:55" required>
+        </label>
+
+        <label class="form-field">
+          <span>End Time</span>
+          <input type="time" id="routine-end-input" value="15:15" required>
+        </label>
+      </div>
+
+      <label class="form-field">
+        <span>Practical Tip / Note</span>
+        <input type="text" id="routine-note-input" maxlength="160" placeholder="e.g., Push-ups, rows, squats, plank before shower">
+      </label>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="cancel-routine-btn">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-routine-btn">Save Block</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Interactive TikTok-Style Streak & Momentum Hub Modal -->
+  <div class="modal-backdrop hidden" id="streak-modal" data-flame-stage="unlit" role="dialog" aria-modal="true" aria-labelledby="streak-modal-title">
+    <div class="modal-card streak-modal-card">
+      <div class="modal-head">
+        <div class="streak-modal-head-left">
+          <h2 id="streak-modal-title">Streak Flame</h2>
+          <span class="saves-pill" id="streak-saves-pill">🛡 1/2 Saves</span>
+        </div>
+        <button type="button" class="icon-btn" id="close-streak-modal-btn" aria-label="Close streak dialog">✕</button>
+      </div>
+
+      <div class="streak-hero">
+        <button type="button" class="streak-emblem-btn" id="streak-emblem-btn" aria-label="Tap flame for momentum spark">
+          <svg viewBox="0 0 24 24" width="38" height="38" fill="none" aria-hidden="true">
+            <path class="flame-outer" d="M12.3 2.2c.4 3.9-3.2 5.8-3.2 9.7a5.1 5.1 0 0 0 10.2 0c0-3-1.9-5.1-3-7-1 1.9-2 2.4-2.9 1.9-.5-1.3-.1-3-.1-4.6Z" fill="currentColor"/>
+            <path class="flame-inner" d="M12.4 9.2c.2 1.8-1.4 2.7-1.4 4.5a2.3 2.3 0 0 0 4.6 0c0-1.4-.9-2.4-1.4-3.3-.4.8-.9 1.1-1.3.9-.2-.6-.1-1.3-.5-2.1Z"/>
+          </svg>
+        </button>
+        <div class="streak-hero-info">
+          <div class="streak-hero-count-row">
+            <span class="streak-hero-number" id="streak-modal-count">0</span>
+            <span class="streak-tier-pill is-lg" id="streak-modal-tier">Unlit</span>
+          </div>
+          <p class="countdown-line" id="streak-countdown-line">Complete 1 goal or 5m MVW to light today’s flame.</p>
+        </div>
+      </div>
+
+      <!-- Streak Restore Banner (shown when yesterday was missed and Save is available) -->
+      <div class="streak-restore-box hidden" id="streak-restore-box">
+        <p class="streak-restore-copy" id="streak-restore-copy">Missed yesterday? Use 1 Streak Save to restore your streak!</p>
+        <button type="button" class="btn btn-primary btn-sm btn-full" id="restore-streak-btn">Restore Streak (Use 1 Save)</button>
+      </div>
+
+      <!-- TikTok Flame Milestone Ladder (3d -> 10d -> 30d -> 100d) -->
+      <div class="milestone-block">
+        <div class="milestone-head">
+          <span class="sub-heading">Flame Evolutions</span>
+          <strong id="streak-milestone-label">0 / 3 days</strong>
+        </div>
+        <div class="milestone-track">
+          <div class="milestone-fill" id="streak-milestone-bar"></div>
+        </div>
+        <div class="milestone-ladder" id="streak-milestones"></div>
+      </div>
+
+      <!-- Interactive Cyber Streak Pet -->
+      <div class="pet-card" id="streak-pet-card">
+        <button type="button" class="pet-avatar-btn" id="streak-pet-btn" aria-label="Tap your streak pet"></button>
+        <div class="pet-info">
+          <div class="pet-head-row">
+            <strong class="pet-name" id="streak-pet-name">Byte</strong>
+            <span class="streak-tier-pill" id="streak-pet-stage">Cyber Egg</span>
+            <button type="button" class="mini-btn pet-rename-btn" id="rename-pet-btn">Rename</button>
+          </div>
+          <p class="muted-text" id="streak-quote">Hit a 3-day streak to hatch! Tap me anytime.</p>
+          <form class="pet-rename-form hidden" id="pet-rename-form">
+            <input type="text" id="pet-name-input" maxlength="20" placeholder="Pet name" aria-label="Pet name">
+            <button type="submit" class="mini-btn mini-btn-accent">Save</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="streak-metrics-grid">
+        <div class="metric-tile">
+          <strong id="streak-metric-best">0</strong>
+          <span>Best Streak</span>
+        </div>
+        <div class="metric-tile">
+          <strong id="streak-metric-full">0</strong>
+          <span>Full Wins</span>
+        </div>
+        <div class="metric-tile">
+          <strong id="streak-metric-mvw">0</strong>
+          <span>5m MVW Saves</span>
+        </div>
+      </div>
+
+      <div class="heatmap-section">
+        <div class="milestone-head">
+          <span class="sub-heading">Last 14 Shift Days</span>
+          <span class="muted-text" id="streak-day-detail">Tap any day to inspect</span>
+        </div>
+        <div class="streak-heatmap" id="streak-heatmap"></div>
+        <div class="heatmap-legend">
+          <span><i class="legend-dot is-full"></i>Full Win</span>
+          <span><i class="legend-dot is-mvw"></i>5m MVW</span>
+          <span><i class="legend-dot is-saved"></i>Saved</span>
+          <span><i class="legend-dot is-empty"></i>None</span>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-full" id="close-streak-cta-btn">Back to Focus</button>
+    </div>
+  </div>
+
+  <!-- Ember Celebration Layer -->
+  <div class="spark-layer" id="spark-layer" aria-hidden="true"></div>
+
+  <!-- Toast Container -->
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

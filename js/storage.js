@@ -1,0 +1,497 @@
+import { formatDateKey, getEffectiveShiftDate } from './shift.js';
+
+export const STORAGE_KEY = 'dailyActionPlanner.v1';
+export const SCHEMA_VERSION = 3;
+export const VALID_THEMES = [
+  'cyber_lime',
+  'crimson',
+  'stealth_mono',
+  'solar_amber',
+  'electric_violet'
+];
+
+const DEFAULT_SHIFT_ROUTINE_IDS = new Set([
+  'r-shift-winddown',
+  'r-shift-sleep',
+  'r-shift-fuel',
+  'r-shift-calisthenics',
+  'r-shift-reset',
+  'r-shift-study',
+  'r-shift-leave',
+  'r-shift-prep',
+  'r-shift-commute-in',
+  'r-shift-work',
+  'r-shift-commute-home'
+]);
+
+export function createSampleGoals() {
+  return {
+    shift: [
+      {
+        id: 'shift-calisthenics',
+        title: 'Pre-Shift Calisthenics Circuit',
+        baseMinutes: 15,
+        tag: 'Calisthenics',
+        mvwNote: '1 quick round: 10 push-ups, 15 squats, 30s plank (5 min).'
+      },
+      {
+        id: 'shift-secplus-qs',
+        title: '10 Security+ Practice Questions',
+        baseMinutes: 15,
+        tag: 'Security+',
+        mvwNote: 'Answer just 3 quick practice questions before 4 PM work prep.'
+      },
+      {
+        id: 'shift-flashcards',
+        title: 'Review Ports & Acronym Flashcards',
+        baseMinutes: 10,
+        tag: 'Recall',
+        mvwNote: 'Flip through 5 flashcards on your break.'
+      },
+      {
+        id: 'shift-audio-review',
+        title: 'Commute Audio: Messer Study Group',
+        baseMinutes: 20,
+        tag: 'Audio',
+        mvwNote: 'Listen to 1 Q&A clip during your 5 PM commute.'
+      }
+    ],
+    off: [
+      {
+        id: 'off-calisthenics',
+        title: 'Full Calisthenics Workout (Push/Pull/Legs/Core)',
+        baseMinutes: 45,
+        tag: 'Calisthenics',
+        mvwNote: '5-min mobility warm-up + 2 sets of push-ups & bodyweight squats.'
+      },
+      {
+        id: 'off-practice-exam',
+        title: 'Timed Security+ Practice Exam Block',
+        baseMinutes: 45,
+        tag: 'Security+',
+        mvwNote: 'Complete and review just 5 timed exam questions.'
+      },
+      {
+        id: 'off-htb-module',
+        title: 'HTB Academy SOC Lab Module',
+        baseMinutes: 40,
+        tag: 'HTB SOC',
+        mvwNote: 'Boot the lab target and finish the first step.'
+      },
+      {
+        id: 'off-weak-domains',
+        title: 'Weak Domain Notes & Log Drill',
+        baseMinutes: 25,
+        tag: 'Logs & PBQs',
+        mvwNote: 'Inspect 1 firewall rule or auth log snippet.'
+      }
+    ]
+  };
+}
+
+export function createDefaultRoutine() {
+  return {
+    shift: [
+      {
+        id: 'r-shift-winddown',
+        startTime: '07:00',
+        endTime: '07:30',
+        title: 'Home & Wind Down',
+        category: 'Recovery',
+        note: 'Arrive home 7 AM. Shower, light snack, blackout room, screens off.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-shift-sleep',
+        startTime: '07:30',
+        endTime: '14:30',
+        title: 'Protected Sleep (7h)',
+        category: 'Sleep',
+        note: 'Phone on DND. Solid sleep drives muscle recovery and Security+ retention.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-shift-fuel',
+        startTime: '14:30',
+        endTime: '14:55',
+        title: 'Wake, Hydrate & Quick Fuel',
+        category: 'Fuel',
+        note: 'Water + electrolytes and a light snack to wake up before training.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-shift-calisthenics',
+        startTime: '14:55',
+        endTime: '15:15',
+        title: 'Pre-Shift Calisthenics (15–20m)',
+        category: 'Calisthenics',
+        note: 'Push-ups, rows/pull-ups, squats, plank. Done early before 4 PM work prep.',
+        linkedGoalId: 'shift-calisthenics'
+      },
+      {
+        id: 'r-shift-reset',
+        startTime: '15:15',
+        endTime: '15:35',
+        title: 'Quick Shower & Reset',
+        category: 'Reset',
+        note: 'Freshen up after calisthenics before quick study.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-shift-study',
+        startTime: '15:35',
+        endTime: '16:00',
+        title: 'Security+ Micro-Study',
+        category: 'Security+',
+        note: '10 practice questions or flashcards — all study wrapped up by 4:00 PM.',
+        linkedGoalId: 'shift-secplus-qs'
+      },
+      {
+        id: 'r-shift-prep',
+        startTime: '16:00',
+        endTime: '17:00',
+        title: 'Prepare for Work (No Tasks)',
+        category: 'Work Prep',
+        note: 'Cook/eat main meal, uniform, pack lunch & badge, leave house at 5:00 PM.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-shift-commute-in',
+        startTime: '17:00',
+        endTime: '18:00',
+        title: 'Commute to Work (Audio Review)',
+        category: 'Audio',
+        note: 'Professor Messer Study Group audio on the way to work (arrive 6 PM).',
+        linkedGoalId: 'shift-audio-review'
+      },
+      {
+        id: 'r-shift-work',
+        startTime: '18:00',
+        endTime: '06:00',
+        title: 'AMR Night Shift (6 PM – 6 AM)',
+        category: 'Work',
+        note: 'Optional 5-min flashcards on break if energy allows; skip guilt-free if wiped.',
+        linkedGoalId: 'shift-flashcards'
+      },
+      {
+        id: 'r-shift-commute-home',
+        startTime: '06:00',
+        endTime: '07:00',
+        title: 'Commute Home & Decompress',
+        category: 'Recovery',
+        note: 'Sunglasses if sunny, calm audio, transition straight into sleep prep at 7 AM.',
+        linkedGoalId: null
+      }
+    ],
+    off: [
+      {
+        id: 'r-off-sleep',
+        startTime: '08:00',
+        endTime: '10:00',
+        title: 'Recovery Wake & Sunlight',
+        category: 'Recovery',
+        note: 'On Off Day 1 after Shift 4, sleep 7:30 AM–1:30 PM first, then keep it light.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-off-calisthenics',
+        startTime: '10:30',
+        endTime: '11:30',
+        title: 'Full Calisthenics Session (45m)',
+        category: 'Calisthenics',
+        note: 'Warm-up + Push (push-ups/dips), Pull (pull-ups/rows), Legs (squats/lunges), Core.',
+        linkedGoalId: 'off-calisthenics'
+      },
+      {
+        id: 'r-off-fuel',
+        startTime: '11:30',
+        endTime: '12:30',
+        title: 'Shower & Post-Workout Meal',
+        category: 'Fuel',
+        note: 'Protein + carbs to recover from training before deep study.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-off-secplus',
+        startTime: '13:00',
+        endTime: '14:00',
+        title: 'Security+ Timed Practice Exam',
+        category: 'Security+',
+        note: 'Timed practice block + deep review of missed questions.',
+        linkedGoalId: 'off-practice-exam'
+      },
+      {
+        id: 'r-off-break',
+        startTime: '14:00',
+        endTime: '15:00',
+        title: 'Lunch & Screen-Free Walk',
+        category: 'Recovery',
+        note: 'Step away from screens so exam concepts consolidate.',
+        linkedGoalId: null
+      },
+      {
+        id: 'r-off-htb',
+        startTime: '15:30',
+        endTime: '16:30',
+        title: 'HTB Academy SOC Hands-On Lab',
+        category: 'HTB SOC',
+        note: 'Hands-on defensive lab module + concise notes.',
+        linkedGoalId: 'off-htb-module'
+      },
+      {
+        id: 'r-off-evening',
+        startTime: '18:00',
+        endTime: '22:00',
+        title: 'Mobility, Free Time & Sleep Reset',
+        category: 'Recovery',
+        note: '10-min stretching, hobbies, unwind. On Off Day 4, shift sleep later for Shift 1.',
+        linkedGoalId: null
+      }
+    ]
+  };
+}
+
+export function createDefaultState(now = new Date()) {
+  const effectiveDateKey = formatDateKey(getEffectiveShiftDate(now));
+  return {
+    version: SCHEMA_VERSION,
+    settings: {
+      shiftStartDate: effectiveDateKey,
+      dayOverride: 'auto',
+      energy: 'normal',
+      themeColor: 'cyber_lime',
+      notificationsEnabled: false,
+      nudgeTime: '14:45',
+      homeTime: '07:00',
+      leaveTime: '17:00',
+      shiftStartTime: '18:00',
+      soundEnabled: true,
+      lastNudgeDate: null
+    },
+    goals: createSampleGoals(),
+    routine: createDefaultRoutine(),
+    dailyHistory: {},
+    bestStreak: 0,
+    streakSaves: 1,
+    lastSaveEarnedAt: 0,
+    petName: 'Byte',
+    activeTimer: null
+  };
+}
+
+function getSafeStorage(customStorage) {
+  if (customStorage) return customStorage;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function sanitizeGoal(goal, fallbackPrefix, index) {
+  if (!goal || typeof goal !== 'object') return null;
+  const title = String(goal.title || '').trim().slice(0, 80);
+  if (!title) return null;
+  const id = String(goal.id || `${fallbackPrefix}-${index + 1}`).trim();
+  const baseMinutes = Math.min(240, Math.max(1, Math.round(Number(goal.baseMinutes) || 15)));
+  const tag = String(goal.tag || 'Focus').trim().slice(0, 24) || 'Focus';
+  const mvwNote =
+    String(goal.mvwNote || 'Do just the first 5 minutes to protect your streak.')
+      .trim()
+      .slice(0, 120) || 'Do just the first 5 minutes to protect your streak.';
+  return { id, title, baseMinutes, tag, mvwNote };
+}
+
+function sanitizeRoutineBlock(block, fallbackPrefix, index) {
+  if (!block || typeof block !== 'object') return null;
+  const title = String(block.title || '').trim().slice(0, 80);
+  if (!title) return null;
+  const id = String(block.id || `${fallbackPrefix}-${index + 1}`).trim();
+  const hhmmRegex = /^\d{2}:\d{2}$/;
+  const startTime = hhmmRegex.test(String(block.startTime || '')) ? block.startTime : '15:00';
+  const endTime = hhmmRegex.test(String(block.endTime || '')) ? block.endTime : '15:30';
+  const category = String(block.category || 'Routine').trim().slice(0, 24) || 'Routine';
+  const note = String(block.note || '').trim().slice(0, 160);
+  const linkedGoalId =
+    typeof block.linkedGoalId === 'string' && block.linkedGoalId.trim()
+      ? block.linkedGoalId.trim()
+      : null;
+  return { id, startTime, endTime, title, category, note, linkedGoalId };
+}
+
+function hasCalisthenicsGoal(list) {
+  return list.some(
+    (g) =>
+      String(g.tag || '').toLowerCase() === 'calisthenics' ||
+      String(g.title || '').toLowerCase().includes('calisthenics')
+  );
+}
+
+export function normalizeState(raw, now = new Date()) {
+  const defaults = createDefaultState(now);
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const rawSettings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const validEnergies = new Set(['exhausted', 'normal', 'locked_in']);
+  const validOverrides = new Set(['auto', 'shift', 'off']);
+  const rawVersion = Number(raw.version) || 1;
+  const hhmmRegex = /^\d{2}:\d{2}$/;
+
+  const settings = {
+    shiftStartDate:
+      typeof rawSettings.shiftStartDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rawSettings.shiftStartDate)
+        ? rawSettings.shiftStartDate
+        : defaults.settings.shiftStartDate,
+    dayOverride: validOverrides.has(rawSettings.dayOverride) ? rawSettings.dayOverride : 'auto',
+    energy: validEnergies.has(rawSettings.energy) ? rawSettings.energy : 'normal',
+    themeColor: VALID_THEMES.includes(rawSettings.themeColor)
+      ? rawSettings.themeColor
+      : defaults.settings.themeColor,
+    notificationsEnabled: Boolean(rawSettings.notificationsEnabled),
+    nudgeTime: hhmmRegex.test(String(rawSettings.nudgeTime || ''))
+      ? rawSettings.nudgeTime
+      : defaults.settings.nudgeTime,
+    homeTime: hhmmRegex.test(String(rawSettings.homeTime || ''))
+      ? rawSettings.homeTime
+      : defaults.settings.homeTime,
+    leaveTime: hhmmRegex.test(String(rawSettings.leaveTime || ''))
+      ? rawSettings.leaveTime
+      : defaults.settings.leaveTime,
+    shiftStartTime: hhmmRegex.test(String(rawSettings.shiftStartTime || ''))
+      ? rawSettings.shiftStartTime
+      : defaults.settings.shiftStartTime,
+    soundEnabled:
+      rawSettings.soundEnabled === undefined ? true : Boolean(rawSettings.soundEnabled),
+    lastNudgeDate:
+      typeof rawSettings.lastNudgeDate === 'string' ? rawSettings.lastNudgeDate : null
+  };
+
+  const rawGoals = raw.goals && typeof raw.goals === 'object' ? raw.goals : {};
+  let shiftGoals = Array.isArray(rawGoals.shift)
+    ? rawGoals.shift.map((g, idx) => sanitizeGoal(g, 'shift', idx)).filter(Boolean)
+    : [...defaults.goals.shift];
+  let offGoals = Array.isArray(rawGoals.off)
+    ? rawGoals.off.map((g, idx) => sanitizeGoal(g, 'off', idx)).filter(Boolean)
+    : [...defaults.goals.off];
+
+  // Seamless v1 -> v2 upgrade: inject default Calisthenics goals if upgrading from v1 without them
+  if (rawVersion < SCHEMA_VERSION) {
+    if (!hasCalisthenicsGoal(shiftGoals)) {
+      shiftGoals = [defaults.goals.shift[0], ...shiftGoals];
+    }
+    if (!hasCalisthenicsGoal(offGoals)) {
+      offGoals = [defaults.goals.off[0], ...offGoals];
+    }
+  }
+
+  const rawRoutine = raw.routine && typeof raw.routine === 'object' ? raw.routine : null;
+  let shiftRoutine =
+    rawRoutine && Array.isArray(rawRoutine.shift)
+      ? rawRoutine.shift.map((b, idx) => sanitizeRoutineBlock(b, 'r-shift', idx)).filter(Boolean)
+      : [...defaults.routine.shift];
+  const offRoutine =
+    rawRoutine && Array.isArray(rawRoutine.off)
+      ? rawRoutine.off.map((b, idx) => sanitizeRoutineBlock(b, 'r-off', idx)).filter(Boolean)
+      : [...defaults.routine.off];
+
+  // Upgrade v1/v2 shift routine blocks so all tasks finish before 4:00 PM work prep, preserving custom blocks
+  if (rawVersion < 3 && rawRoutine && Array.isArray(rawRoutine.shift)) {
+    const customShiftBlocks = shiftRoutine.filter((b) => !DEFAULT_SHIFT_ROUTINE_IDS.has(b.id));
+    shiftRoutine = [...defaults.routine.shift, ...customShiftBlocks];
+  }
+
+  const dailyHistory =
+    raw.dailyHistory && typeof raw.dailyHistory === 'object' && !Array.isArray(raw.dailyHistory)
+      ? raw.dailyHistory
+      : {};
+
+  const activeTimer =
+    raw.activeTimer && typeof raw.activeTimer === 'object' ? raw.activeTimer : null;
+
+  return {
+    version: SCHEMA_VERSION,
+    settings,
+    goals: {
+      shift: shiftGoals,
+      off: offGoals
+    },
+    routine: {
+      shift: shiftRoutine,
+      off: offRoutine
+    },
+    dailyHistory,
+    bestStreak: Math.max(0, Number(raw.bestStreak) || 0),
+    streakSaves:
+      raw.streakSaves === undefined
+        ? 1
+        : Math.min(2, Math.max(0, Math.floor(Number(raw.streakSaves) || 0))),
+    lastSaveEarnedAt: Math.max(0, Math.floor(Number(raw.lastSaveEarnedAt) || 0)),
+    petName:
+      typeof raw.petName === 'string' && raw.petName.trim()
+        ? raw.petName.trim().slice(0, 20)
+        : 'Byte',
+    activeTimer
+  };
+}
+
+export function loadState(customStorage = null, now = new Date()) {
+  const storage = getSafeStorage(customStorage);
+  if (!storage) return createDefaultState(now);
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return createDefaultState(now);
+    const parsed = JSON.parse(raw);
+    return normalizeState(parsed, now);
+  } catch {
+    return createDefaultState(now);
+  }
+}
+
+export function saveState(state, customStorage = null) {
+  const storage = getSafeStorage(customStorage);
+  if (!storage) return false;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function exportStateToJson(state) {
+  const payload = {
+    app: 'ShiftFocus',
+    exportedAt: new Date().toISOString(),
+    data: state
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function validateAndParseImport(jsonText, now = new Date()) {
+  if (typeof jsonText !== 'string' || !jsonText.trim()) {
+    throw new Error('Backup file is empty.');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('Invalid JSON file. Please select a valid ShiftFocus backup.');
+  }
+
+  const candidate = parsed && typeof parsed === 'object' && parsed.data ? parsed.data : parsed;
+  if (
+    !candidate ||
+    typeof candidate !== 'object' ||
+    !candidate.goals ||
+    !Array.isArray(candidate.goals.shift) ||
+    !Array.isArray(candidate.goals.off)
+  ) {
+    throw new Error('Backup schema mismatch: missing Shift/Off goal lists.');
+  }
+
+  return normalizeState(candidate, now);
+}

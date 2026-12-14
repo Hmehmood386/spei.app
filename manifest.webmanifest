@@ -1,0 +1,19 @@
+{
+  "name": "ShiftFocus — 4-On/4-Off Daily Action Planner",
+  "short_name": "ShiftFocus",
+  "description": "Dark-mode, mobile-first Daily Action Planner built for 6 PM to 6 AM 4-on/4-off night shift schedules.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

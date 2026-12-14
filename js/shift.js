@@ -1,0 +1,545 @@
+const MS_PER_DAY = 86400000;
+export const SHIFT_ROLLOVER_HOUR = 6; // 6:00 AM boundary for 6 PM - 6 AM night shifts
+
+export const ENERGY_MODES = {
+  exhausted: {
+    key: 'exhausted',
+    label: 'Exhausted',
+    factor: 0.5,
+    hint: 'Recovery pace · 50% duration (min 5 min)'
+  },
+  normal: {
+    key: 'normal',
+    label: 'Normal',
+    factor: 1,
+    hint: 'Standard durations (100%)'
+  },
+  locked_in: {
+    key: 'locked_in',
+    label: 'Locked In',
+    factor: 1.5,
+    hint: 'Deep focus · 150% duration'
+  }
+};
+
+/**
+ * Formats a Date into local YYYY-MM-DD without UTC timezone drift.
+ */
+export function formatDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Parses YYYY-MM-DD into local noon to avoid DST/UTC midnight boundary shifts.
+ */
+export function parseDateKey(dateStr) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Returns local noon Date for the effective shift day.
+ * Hours before 06:00 belong to the previous evening's 6 PM - 6 AM shift.
+ */
+export function getEffectiveShiftDate(now = new Date()) {
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
+  if (now.getHours() < SHIFT_ROLLOVER_HOUR) {
+    base.setDate(base.getDate() - 1);
+  }
+  return base;
+}
+
+/**
+ * Computes 4-on / 4-off cycle position, day type, 8-day cycle strip, and upcoming 8-day calendar.
+ */
+export function getShiftCycleInfo(shiftStartDateStr, now = new Date(), override = 'auto') {
+  const effectiveDate = getEffectiveShiftDate(now);
+  const effectiveDateKey = formatDateKey(effectiveDate);
+  const parsedStart = parseDateKey(shiftStartDateStr) || effectiveDate;
+
+  const diffDays = Math.round((effectiveDate.getTime() - parsedStart.getTime()) / MS_PER_DAY);
+  const cycleIndex = ((diffDays % 8) + 8) % 8; // 0..3 = Shift 1..4, 4..7 = Off 1..4
+  const autoDayType = cycleIndex < 4 ? 'shift' : 'off';
+  const dayType = override === 'shift' || override === 'off' ? override : autoDayType;
+  const isOverridden = dayType !== autoDayType && (override === 'shift' || override === 'off');
+  const dayInPhase = cycleIndex < 4 ? cycleIndex + 1 : cycleIndex - 3;
+
+  const autoLabel =
+    autoDayType === 'shift' ? `Shift Day ${dayInPhase}/4` : `Day Off ${dayInPhase}/4`;
+  const badgeText = isOverridden
+    ? `${dayType === 'shift' ? 'Shift (Override)' : 'Off (Override)'}`
+    : autoLabel;
+
+  const windowLabel =
+    dayType === 'shift' ? '6 PM – 6 AM' : 'Day Off · Deep Study';
+
+  const cycleStrip = Array.from({ length: 8 }, (_, idx) => {
+    const type = idx < 4 ? 'shift' : 'off';
+    const num = idx < 4 ? idx + 1 : idx - 3;
+    return {
+      index: idx,
+      type,
+      code: `${type === 'shift' ? 'S' : 'O'}${num}`,
+      label: type === 'shift' ? `Shift ${num}` : `Off ${num}`,
+      isToday: idx === cycleIndex
+    };
+  });
+
+  const upcomingDays = Array.from({ length: 8 }, (_, offset) => {
+    const date = new Date(effectiveDate.getTime());
+    date.setDate(date.getDate() + offset);
+    const idx = (((diffDays + offset) % 8) + 8) % 8;
+    const type = idx < 4 ? 'shift' : 'off';
+    const num = idx < 4 ? idx + 1 : idx - 3;
+    return {
+      offset,
+      dateKey: formatDateKey(date),
+      weekday: date.toLocaleDateString('en-US', { weekday: 'short' }),
+      shortDate: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      type,
+      label: type === 'shift' ? `Shift ${num}/4` : `Off ${num}/4`,
+      isToday: offset === 0
+    };
+  });
+
+  return {
+    effectiveDate,
+    effectiveDateKey,
+    cycleIndex,
+    autoDayType,
+    dayType,
+    isOverridden,
+    dayInPhase,
+    autoLabel,
+    badgeText,
+    windowLabel,
+    cycleStrip,
+    upcomingDays
+  };
+}
+
+/**
+ * Scales a goal's base duration (minutes) according to the active energy mode.
+ */
+export function scaleDurationByEnergy(baseMinutes, energyKey = 'normal') {
+  const safeBase = Math.max(1, Number(baseMinutes) || 15);
+  const mode = ENERGY_MODES[energyKey] || ENERGY_MODES.normal;
+  if (mode.key === 'normal') {
+    return Math.round(safeBase);
+  }
+  const scaled = Math.round((safeBase * mode.factor) / 5) * 5;
+  return Math.max(5, scaled);
+}
+
+/**
+ * Returns true if a daily history entry contains at least one full win, 5-min MVW, or Streak Save.
+ */
+export function hasDailyWin(dayRecord) {
+  if (!dayRecord || !dayRecord.statuses) return false;
+  return Object.values(dayRecord.statuses).some(
+    (entry) =>
+      entry &&
+      (entry.status === 'done' || entry.status === 'mvw_done' || entry.status === 'streak_saved')
+  );
+}
+
+function stepDateKey(dateKey, deltaDays) {
+  const d = parseDateKey(dateKey);
+  if (!d) return null;
+  d.setDate(d.getDate() + deltaDays);
+  return formatDateKey(d);
+}
+
+/**
+ * Computes current streak (preserving yesterday's streak until today closes), best streak,
+ * and Minimum Viable Win counts.
+ */
+export function calculateStreak(dailyHistory = {}, effectiveDateKey, previousBest = 0) {
+  const todayRecord = dailyHistory[effectiveDateKey];
+  const todayHasWin = hasDailyWin(todayRecord);
+  const yesterdayKey = stepDateKey(effectiveDateKey, -1);
+
+  let cursorKey = todayHasWin ? effectiveDateKey : yesterdayKey;
+  let currentStreak = 0;
+
+  while (cursorKey && hasDailyWin(dailyHistory[cursorKey])) {
+    currentStreak += 1;
+    cursorKey = stepDateKey(cursorKey, -1);
+  }
+
+  let totalMvwWins = 0;
+  let totalFullWins = 0;
+  const winKeys = Object.keys(dailyHistory)
+    .filter((key) => hasDailyWin(dailyHistory[key]))
+    .sort();
+
+  let maxRun = 0;
+  let activeRun = 0;
+  let prevWinKey = null;
+
+  for (const key of winKeys) {
+    const statuses = Object.values(dailyHistory[key]?.statuses || {});
+    totalMvwWins += statuses.filter((s) => s && s.status === 'mvw_done').length;
+    totalFullWins += statuses.filter((s) => s && s.status === 'done').length;
+
+    if (prevWinKey && stepDateKey(prevWinKey, 1) === key) {
+      activeRun += 1;
+    } else {
+      activeRun = 1;
+    }
+    if (activeRun > maxRun) {
+      maxRun = activeRun;
+    }
+    prevWinKey = key;
+  }
+
+  const todayStatuses = Object.values(todayRecord?.statuses || {});
+  const todayDoneCount = todayStatuses.filter(
+    (s) => s && (s.status === 'done' || s.status === 'mvw_done')
+  ).length;
+  const todayMvwCount = todayStatuses.filter((s) => s && s.status === 'mvw_done').length;
+  const todaySkippedCount = todayStatuses.filter((s) => s && s.status === 'skipped').length;
+
+  const litToday = todayHasWin;
+  const atRisk = !litToday && currentStreak > 0;
+  const twoDaysAgoKey = stepDateKey(effectiveDateKey, -2);
+  const canRestore = !litToday && currentStreak === 0 && hasDailyWin(dailyHistory[twoDaysAgoKey]);
+  let restorableStreak = 0;
+  if (canRestore) {
+    let restoreCursor = twoDaysAgoKey;
+    while (restoreCursor && hasDailyWin(dailyHistory[restoreCursor])) {
+      restorableStreak += 1;
+      restoreCursor = stepDateKey(restoreCursor, -1);
+    }
+    restorableStreak += 1; // +1 for restoring yesterday
+  }
+
+  return {
+    currentStreak,
+    bestStreak: Math.max(Number(previousBest) || 0, currentStreak, maxRun),
+    totalMvwWins,
+    totalFullWins,
+    todayDoneCount,
+    todayMvwCount,
+    todaySkippedCount,
+    litToday,
+    atRisk,
+    canRestore,
+    missedDateKey: canRestore ? yesterdayKey : null,
+    restorableStreak
+  };
+}
+
+/**
+ * Parses an 'HH:MM' 24-hour string into minutes since midnight (0..1439), or null if invalid.
+ */
+export function parseHHMMToMinutes(hhmm) {
+  const match = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+  return hours * 60 + mins;
+}
+
+/**
+ * Returns true if nowMinutes falls within [startHHMM, endHHMM), handling overnight wrap-around.
+ */
+export function isTimeInRange(nowMinutes, startHHMM, endHHMM) {
+  const start = parseHHMMToMinutes(startHHMM);
+  const end = parseHHMMToMinutes(endHHMM);
+  if (start === null || end === null || !Number.isFinite(nowMinutes)) return false;
+  if (start === end) return true;
+  if (start < end) {
+    return nowMinutes >= start && nowMinutes < end;
+  }
+  return nowMinutes >= start || nowMinutes < end;
+}
+
+/**
+ * Finds the first routine block matching the current local time.
+ */
+export function findActiveRoutineBlockId(blocks = [], now = new Date()) {
+  if (!Array.isArray(blocks) || blocks.length === 0) return null;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const match = blocks.find(
+    (block) => block && isTimeInRange(nowMinutes, block.startTime, block.endTime)
+  );
+  return match ? match.id : null;
+}
+
+/**
+ * Formats an 'HH:MM' string into 12-hour clock display like '7:00 AM'.
+ */
+export function formatHHMM(hhmm) {
+  const total = parseHHMMToMinutes(hhmm);
+  if (total === null) return String(hhmm || '');
+  const hours24 = Math.floor(total / 60);
+  const mins = total % 60;
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  return `${hours12}:${String(mins).padStart(2, '0')} ${period}`;
+}
+
+/**
+ * Formats a start/end pair like '7:00 AM – 7:30 AM'.
+ */
+export function formatTimeRange(startTime, endTime) {
+  return `${formatHHMM(startTime)} – ${formatHHMM(endTime)}`;
+}
+
+/**
+ * Maps current streak count to a heat tier and milestone progress.
+ */
+export function getStreakTier(currentStreak = 0) {
+  const n = Math.max(0, Math.floor(Number(currentStreak) || 0));
+  if (n === 0) {
+    return { name: 'Cold Start', prevTarget: 0, nextTarget: 1, progressRatio: 0, heatLevel: 0 };
+  }
+  if (n < 3) {
+    return {
+      name: 'Spark',
+      prevTarget: 0,
+      nextTarget: 3,
+      progressRatio: Math.min(1, n / 3),
+      heatLevel: 1
+    };
+  }
+  if (n < 7) {
+    return {
+      name: 'On Fire',
+      prevTarget: 3,
+      nextTarget: 7,
+      progressRatio: Math.min(1, (n - 3) / 4),
+      heatLevel: 2
+    };
+  }
+  if (n < 14) {
+    return {
+      name: 'Unstoppable',
+      prevTarget: 7,
+      nextTarget: 14,
+      progressRatio: Math.min(1, (n - 7) / 7),
+      heatLevel: 3
+    };
+  }
+  return {
+    name: 'Shift Legend',
+    prevTarget: 14,
+    nextTarget: 30,
+    progressRatio: Math.min(1, (n - 14) / 16),
+    heatLevel: 4
+  };
+}
+
+/**
+ * Returns the last `count` effective shift days (oldest -> newest) with momentum status.
+ */
+export function getRecentMomentumDays(dailyHistory = {}, effectiveDateKey, count = 14) {
+  const anchor = parseDateKey(effectiveDateKey) || getEffectiveShiftDate(new Date());
+  const days = [];
+
+  for (let offset = -(count - 1); offset <= 0; offset += 1) {
+    const d = new Date(anchor.getTime());
+    d.setDate(d.getDate() + offset);
+    const key = formatDateKey(d);
+    const statuses = Object.values(dailyHistory[key]?.statuses || {});
+    const fullWins = statuses.filter((s) => s && s.status === 'done').length;
+    const mvwWins = statuses.filter((s) => s && s.status === 'mvw_done').length;
+    const savedCount = statuses.filter((s) => s && s.status === 'streak_saved').length;
+    const skippedCount = statuses.filter((s) => s && s.status === 'skipped').length;
+
+    let state = 'empty';
+    if (fullWins > 0) state = 'full';
+    else if (mvwWins > 0) state = 'mvw';
+    else if (savedCount > 0) state = 'saved';
+    else if (skippedCount > 0) state = 'skipped';
+
+    days.push({
+      dateKey: key,
+      weekday: d.toLocaleDateString('en-US', { weekday: 'short' }),
+      shortDate: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      dayNum: d.getDate(),
+      isToday: offset === 0,
+      fullWins,
+      mvwWins,
+      savedCount,
+      skippedCount,
+      state
+    });
+  }
+
+  return days;
+}
+
+/**
+ * Returns remaining hours and minutes until the next 6:00 AM local shift-day rollover.
+ */
+export function getTimeUntilShiftRollover(now = new Date()) {
+  const nextReset = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    SHIFT_ROLLOVER_HOUR,
+    0,
+    0,
+    0
+  );
+  if (now.getHours() >= SHIFT_ROLLOVER_HOUR) {
+    nextReset.setDate(nextReset.getDate() + 1);
+  }
+  const diffMs = Math.max(0, nextReset.getTime() - now.getTime());
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return {
+    hours,
+    minutes,
+    totalMinutes,
+    formatted: `${hours}h ${minutes}m`
+  };
+}
+
+/**
+ * Maps streak count to TikTok-style color-evolving flame stages (3d, 10d, 30d, 100d).
+ */
+export function getTikTokFlameStage(currentStreak = 0) {
+  const n = Math.max(0, Math.floor(Number(currentStreak) || 0));
+  if (n === 0) {
+    return {
+      id: 'unlit',
+      label: 'Unlit',
+      minDays: 0,
+      nextTarget: 1,
+      progressRatio: 0,
+      flameColor: '#71717a',
+      coreColor: '#a1a1aa',
+      glowColor: 'rgba(113, 113, 122, 0.2)'
+    };
+  }
+  if (n < 3) {
+    return {
+      id: 'ignite',
+      label: 'Spark',
+      minDays: 1,
+      nextTarget: 3,
+      progressRatio: Math.min(1, n / 3),
+      flameColor: '#ff7a18',
+      coreColor: '#fde047',
+      glowColor: 'rgba(255, 122, 24, 0.45)'
+    };
+  }
+  if (n < 10) {
+    return {
+      id: 'flame_3',
+      label: '3+ Flame',
+      minDays: 3,
+      nextTarget: 10,
+      progressRatio: Math.min(1, (n - 3) / 7),
+      flameColor: '#ff4d00',
+      coreColor: '#ffd166',
+      glowColor: 'rgba(255, 77, 0, 0.5)'
+    };
+  }
+  if (n < 30) {
+    return {
+      id: 'flame_10',
+      label: '10+ Pink',
+      minDays: 10,
+      nextTarget: 30,
+      progressRatio: Math.min(1, (n - 10) / 20),
+      flameColor: '#ff2e93',
+      coreColor: '#ffd6e7',
+      glowColor: 'rgba(255, 46, 147, 0.5)'
+    };
+  }
+  if (n < 100) {
+    return {
+      id: 'flame_30',
+      label: '30+ Blaze',
+      minDays: 30,
+      nextTarget: 100,
+      progressRatio: Math.min(1, (n - 30) / 70),
+      flameColor: '#a855f7',
+      coreColor: '#f472b6',
+      glowColor: 'rgba(168, 85, 247, 0.52)'
+    };
+  }
+  return {
+    id: 'flame_100',
+    label: '100+ Blue',
+    minDays: 100,
+    nextTarget: 100,
+    progressRatio: 1,
+    flameColor: '#00d4ff',
+    coreColor: '#e0f2fe',
+    glowColor: 'rgba(0, 212, 255, 0.58)'
+  };
+}
+
+/**
+ * Returns the evolving Cyber Streak Pet stage based on streak length.
+ */
+export function getPetStage(currentStreak = 0) {
+  const n = Math.max(0, Math.floor(Number(currentStreak) || 0));
+  if (n < 3) {
+    return {
+      stage: 0,
+      name: 'Cyber Egg',
+      minDays: 0,
+      nextStageDays: 3,
+      hint: 'Hit a 3-day streak to hatch!'
+    };
+  }
+  if (n < 10) {
+    return {
+      stage: 1,
+      name: 'Baby Byte',
+      minDays: 3,
+      nextStageDays: 10,
+      hint: 'Hatched! Keep the flame lit to evolve at 10d.'
+    };
+  }
+  if (n < 30) {
+    return {
+      stage: 2,
+      name: 'Cyber Scout',
+      minDays: 10,
+      nextStageDays: 30,
+      hint: 'Visor unlocked! Next evolution at 30d.'
+    };
+  }
+  if (n < 100) {
+    return {
+      stage: 3,
+      name: 'SOC Guardian',
+      minDays: 30,
+      nextStageDays: 100,
+      hint: 'Shield aura active! Blue flame legend at 100d.'
+    };
+  }
+  return {
+    stage: 4,
+    name: 'Apex Legend',
+    minDays: 100,
+    nextStageDays: null,
+    hint: 'Max evolution reached — unstoppable!'
+  };
+}
+
+
