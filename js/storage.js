@@ -263,10 +263,13 @@ export function createDefaultState(now = new Date()) {
       notificationsEnabled: false,
       nudgeTime: '14:45',
       homeTime: '07:00',
+      cutoffTime: '16:00',
+      cutoffReminderTime: '15:30',
       leaveTime: '17:00',
       shiftStartTime: '18:00',
       soundEnabled: true,
-      lastNudgeDate: null
+      lastNudgeDate: null,
+      lastCutoffNotifDate: null
     },
     goals: createSampleGoals(),
     routine: createDefaultRoutine(),
@@ -358,6 +361,12 @@ export function normalizeState(raw, now = new Date()) {
     homeTime: hhmmRegex.test(String(rawSettings.homeTime || ''))
       ? rawSettings.homeTime
       : defaults.settings.homeTime,
+    cutoffTime: hhmmRegex.test(String(rawSettings.cutoffTime || ''))
+      ? rawSettings.cutoffTime
+      : defaults.settings.cutoffTime,
+    cutoffReminderTime: hhmmRegex.test(String(rawSettings.cutoffReminderTime || ''))
+      ? rawSettings.cutoffReminderTime
+      : defaults.settings.cutoffReminderTime,
     leaveTime: hhmmRegex.test(String(rawSettings.leaveTime || ''))
       ? rawSettings.leaveTime
       : defaults.settings.leaveTime,
@@ -367,7 +376,9 @@ export function normalizeState(raw, now = new Date()) {
     soundEnabled:
       rawSettings.soundEnabled === undefined ? true : Boolean(rawSettings.soundEnabled),
     lastNudgeDate:
-      typeof rawSettings.lastNudgeDate === 'string' ? rawSettings.lastNudgeDate : null
+      typeof rawSettings.lastNudgeDate === 'string' ? rawSettings.lastNudgeDate : null,
+    lastCutoffNotifDate:
+      typeof rawSettings.lastCutoffNotifDate === 'string' ? rawSettings.lastCutoffNotifDate : null
   };
 
   const rawGoals = raw.goals && typeof raw.goals === 'object' ? raw.goals : {};

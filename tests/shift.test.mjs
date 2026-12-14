@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateStreak,
+  computeEightDayWrapped,
   findActiveRoutineBlockId,
   formatDateKey,
+  getCutoffReminderStatus,
   getEffectiveShiftDate,
   getPetStage,
   getRecentMomentumDays,
+  getShiftCountdownStatus,
   getShiftCycleInfo,
   getStreakTier,
   getTikTokFlameStage,
@@ -308,4 +311,69 @@ test('TikTok flame stages, rollover countdown, Streak Restore, and Cyber Pet evo
   });
   assert.equal(normalized.streakSaves, 2);
   assert.equal(normalized.petName, 'Hex');
+});
+
+test('countdown banner phases, unfinished cutoff reminder, and 8-day Shift Wrapped compute accurately', () => {
+  const settings = {
+    homeTime: '07:00',
+    cutoffTime: '16:00',
+    cutoffReminderTime: '15:30',
+    leaveTime: '17:00',
+    shiftStartTime: '18:00',
+    lastCutoffNotifDate: null
+  };
+
+  // Pre-4 PM action window (15:20 -> 40m left, urgent when pending > 0)
+  const actionBanner = getShiftCountdownStatus(new Date(2026, 11, 14, 15, 20, 0), settings, 'shift', 2);
+  assert.equal(actionBanner.phase, 'action');
+  assert.equal(actionBanner.isUrgent, true);
+  assert.ok(actionBanner.text.includes('40m'));
+
+  // Work prep window (16:15 -> Leave at 5:00 PM in 45m)
+  const prepBanner = getShiftCountdownStatus(new Date(2026, 11, 14, 16, 15, 0), settings, 'shift', 1);
+  assert.equal(prepBanner.phase, 'prep');
+  assert.ok(prepBanner.text.includes('45m'));
+
+  // Cutoff reminder triggers at 15:40 when goals are pending
+  const pendingGoals = [{ id: 'shift-calisthenics', title: 'Pre-Shift Calisthenics' }];
+  const due = getCutoffReminderStatus(new Date(2026, 11, 14, 15, 40, 0), settings, pendingGoals, '2026-12-14');
+  assert.equal(due.isDue, true);
+  assert.equal(due.shouldNotifyBrowser, true);
+  assert.ok(due.message.includes('Pre-Shift Calisthenics'));
+
+  const notDueYet = getCutoffReminderStatus(new Date(2026, 11, 14, 15, 0, 0), settings, pendingGoals, '2026-12-14');
+  assert.equal(notDueYet.isDue, false);
+
+  // 8-Day Shift Wrapped summary aggregation
+  const state = createDefaultState(new Date(2026, 11, 14, 18, 0, 0));
+  state.petName = 'Hex';
+  state.dailyHistory = {
+    '2026-12-12': {
+      statuses: {
+        'shift-calisthenics': { status: 'done' },
+        'shift-secplus-qs': { status: 'mvw_done' }
+      }
+    },
+    '2026-12-13': {
+      statuses: {
+        'shift-calisthenics': { status: 'skipped', skipReason: 'Too tired' },
+        'shift-flashcards': { status: 'mvw_done' }
+      }
+    },
+    '2026-12-14': {
+      statuses: {
+        'off-htb-module': { status: 'done' }
+      }
+    }
+  };
+  const wrapped = computeEightDayWrapped(state, '2026-12-14');
+  assert.equal(wrapped.activeDays, 3);
+  assert.equal(wrapped.fullWins, 2);
+  assert.equal(wrapped.mvwWins, 2);
+  assert.equal(wrapped.totalWins, 4);
+  assert.equal(wrapped.totalMinutes, 15 + 5 + 5 + 40);
+  assert.equal(wrapped.topSkipReason.reason, 'Too tired');
+  assert.equal(wrapped.categories[0].name, 'HTB SOC');
+  assert.equal(wrapped.petName, 'Hex');
+  assert.ok(wrapped.shareText.includes('ShiftFocus 8-Day Wrapped'));
 });

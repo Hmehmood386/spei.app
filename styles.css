@@ -1432,8 +1432,8 @@ button {
 
 .anchor-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .form-field {
@@ -2177,6 +2177,298 @@ button {
 .legend-dot.is-mvw { background: var(--warning); }
 .legend-dot.is-saved { background: #38bdf8; }
 .legend-dot.is-empty { background: rgba(255, 255, 255, 0.14); }
+
+/* Live Shift Countdown Banner */
+.countdown-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  box-shadow: var(--glass-shadow);
+}
+
+.countdown-banner.is-urgent {
+  border-color: rgba(245, 158, 11, 0.65);
+  border-left-color: var(--warning);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), var(--surface));
+}
+
+.countdown-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.countdown-badge {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+
+.countdown-banner.is-urgent .countdown-badge {
+  color: #fbbf24;
+}
+
+.countdown-text {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.wrapped-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(135deg, var(--accent-soft), rgba(255, 255, 255, 0.05));
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, transform 0.1s ease;
+}
+
+.wrapped-trigger-btn:hover {
+  border-color: var(--accent);
+}
+
+.wrapped-trigger-btn:active {
+  transform: scale(0.96);
+}
+
+.wrapped-trigger-btn svg {
+  color: var(--accent);
+}
+
+/* Unfinished Goals Cutoff Alert */
+.unfinished-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(244, 63, 94, 0.12));
+  border: 1px solid rgba(245, 158, 11, 0.58);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.unfinished-alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.unfinished-alert-head strong {
+  font-size: 0.86rem;
+  color: #fde68a;
+}
+
+.unfinished-dismiss-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 0.85rem;
+}
+
+.unfinished-alert-copy {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.unfinished-goals-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unfinished-goal-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+}
+
+/* 8-Day Shift Wrapped Story Modal */
+.wrapped-modal-card {
+  background:
+    radial-gradient(circle at 15% 8%, var(--orb-1), transparent 55%),
+    radial-gradient(circle at 85% 90%, var(--orb-2), transparent 55%),
+    var(--surface-solid);
+  gap: 13px;
+}
+
+.wrapped-progress-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.wrapped-bar-btn {
+  height: 5px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.wrapped-bar-btn.is-passed {
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.wrapped-bar-btn.is-active {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.wrapped-chip {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.wrapped-stage {
+  min-height: 255px;
+  padding: 16px 14px;
+  border-radius: var(--radius-lg);
+  background: rgba(12, 12, 16, 0.72);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  animation: wrappedIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes wrappedIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wrapped-eyebrow {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.wrapped-hero-stat {
+  margin: 0;
+  font-size: 2.55rem;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapped-persona-title {
+  margin: 0;
+  font-size: 1.48rem;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+}
+
+.wrapped-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.wrapped-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wrapped-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wrapped-cat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wrapped-cat-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.wrapped-cat-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.wrapped-cat-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.wrapped-insight-box {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wrapped-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.wrapped-step-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 
 /* Ember Celebration Layer */
 .spark-layer {

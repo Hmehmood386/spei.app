@@ -103,6 +103,28 @@
     <main class="app-main">
       <!-- TAB 1: FOCUS VIEW -->
       <section id="view-focus" class="view-panel is-active" aria-labelledby="nav-focus">
+        <!-- Live Shift Countdown & 8-Day Wrapped Trigger -->
+        <div class="countdown-banner" id="countdown-banner">
+          <div class="countdown-left">
+            <span class="countdown-badge" id="countdown-phase-badge">Pre-4 PM</span>
+            <span class="countdown-text" id="countdown-text">Loading shift timer...</span>
+          </div>
+          <button type="button" class="wrapped-trigger-btn" id="open-wrapped-btn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15 9 22 9 16.5 13.5 18.5 21 12 16.5 5.5 21 7.5 13.5 2 9 9 9 12 2"/></svg>
+            <span>8-Day Wrapped</span>
+          </button>
+        </div>
+
+        <!-- Unfinished Goals Cutoff Alert -->
+        <div class="unfinished-alert hidden" id="unfinished-alert" role="alert">
+          <div class="unfinished-alert-head">
+            <strong id="unfinished-alert-title">Unfinished before 4:00 PM prep</strong>
+            <button type="button" class="icon-btn unfinished-dismiss-btn" id="dismiss-unfinished-btn" aria-label="Dismiss unfinished goals alert">✕</button>
+          </div>
+          <p class="unfinished-alert-copy" id="unfinished-alert-copy"></p>
+          <div class="unfinished-goals-list" id="unfinished-goals-list"></div>
+        </div>
+
         <div id="focus-card-container" class="focus-card">
           <div class="focus-card-head">
             <span class="queue-pill" id="focus-queue-pill">Next Action · 1 of 3</span>
@@ -293,6 +315,10 @@
                 <input type="time" id="anchor-home-input" value="07:00">
               </label>
               <label class="form-field">
+                <span>Tasks Cutoff</span>
+                <input type="time" id="anchor-cutoff-input" value="16:00">
+              </label>
+              <label class="form-field">
                 <span>Leave</span>
                 <input type="time" id="anchor-leave-input" value="17:00">
               </label>
@@ -322,10 +348,16 @@
             </span>
           </label>
 
-          <label class="form-field">
-            <span>Pre-Shift / Daily Nudge Time</span>
-            <input type="time" id="notif-time-input" value="14:45">
-          </label>
+          <div class="field-grid">
+            <label class="form-field">
+              <span>Pre-Shift Nudge Time</span>
+              <input type="time" id="notif-time-input" value="14:45">
+            </label>
+            <label class="form-field">
+              <span>Unfinished Goals Alert</span>
+              <input type="time" id="cutoff-reminder-input" value="15:30">
+            </label>
+          </div>
 
           <label class="switch-row">
             <div>
@@ -338,7 +370,10 @@
             </span>
           </label>
 
-          <button type="button" class="btn btn-secondary" id="test-notif-btn">Send Test Nudge</button>
+          <div class="field-grid">
+            <button type="button" class="btn btn-secondary btn-sm" id="test-notif-btn">Test Nudge</button>
+            <button type="button" class="btn btn-warning-outline btn-sm" id="test-cutoff-btn">Test Unfinished Alert</button>
+          </div>
         </div>
 
         <div class="settings-card">
@@ -622,6 +657,31 @@
       </div>
 
       <button type="button" class="btn btn-primary btn-full" id="close-streak-cta-btn">Back to Focus</button>
+    </div>
+  </div>
+
+  <!-- 8-Day Shift Wrapped Story Modal -->
+  <div class="modal-backdrop hidden" id="wrapped-modal" role="dialog" aria-modal="true" aria-labelledby="wrapped-modal-title">
+    <div class="modal-card wrapped-modal-card">
+      <div class="wrapped-progress-bars" id="wrapped-progress-bars" role="tablist" aria-label="Wrapped slides"></div>
+
+      <div class="modal-head">
+        <div class="wrapped-head-title">
+          <span class="wrapped-chip">8-DAY SHIFT WRAPPED</span>
+          <h2 id="wrapped-modal-title" class="sr-only">8-Day Shift Wrapped</h2>
+        </div>
+        <button type="button" class="icon-btn" id="close-wrapped-btn" aria-label="Close 8-Day Wrapped">✕</button>
+      </div>
+
+      <div class="wrapped-stage" id="wrapped-stage"></div>
+
+      <div class="wrapped-controls">
+        <button type="button" class="btn btn-ghost btn-sm" id="wrapped-prev-btn">‹ Prev</button>
+        <span class="wrapped-step-label" id="wrapped-step-label">1 / 4</span>
+        <button type="button" class="btn btn-primary btn-sm" id="wrapped-next-btn">Next ›</button>
+      </div>
+
+      <button type="button" class="btn btn-secondary btn-sm btn-full" id="copy-wrapped-btn">Copy Summary for Discord</button>
     </div>
   </div>
 

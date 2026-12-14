@@ -542,4 +542,301 @@ export function getPetStage(currentStreak = 0) {
   };
 }
 
+/**
+ * Formats minutes as '1h 15m' or '25m'.
+ */
+export function formatDurationMinutes(totalMinutes) {
+  const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+function minutesUntil(nowMinutes, targetMinutes) {
+  return (((targetMinutes - nowMinutes) % 1440) + 1440) % 1440;
+}
+
+/**
+ * Returns the live shift-phase countdown message for the Focus view banner.
+ */
+export function getShiftCountdownStatus(
+  now = new Date(),
+  settings = {},
+  dayType = 'shift',
+  pendingCount = 0
+) {
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (dayType === 'off') {
+    const rollover = getTimeUntilShiftRollover(now);
+    return {
+      phase: 'off',
+      badge: 'Day Off',
+      text:
+        pendingCount > 0
+          ? `${pendingCount} goal${pendingCount === 1 ? '' : 's'} left · Reset in ${rollover.formatted}`
+          : 'All Day Off goals complete!',
+      isUrgent: false
+    };
+  }
+
+  const homeTime = settings.homeTime || '07:00';
+  const wakeTime = '14:30';
+  const cutoffTime = settings.cutoffTime || '16:00';
+  const leaveTime = settings.leaveTime || '17:00';
+  const shiftStartTime = settings.shiftStartTime || '18:00';
+  const shiftEndTime = '06:00';
+
+  const homeMin = parseHHMMToMinutes(homeTime) ?? 7 * 60;
+  const wakeMin = parseHHMMToMinutes(wakeTime) ?? 14 * 60 + 30;
+  const cutoffMin = parseHHMMToMinutes(cutoffTime) ?? 16 * 60;
+  const leaveMin = parseHHMMToMinutes(leaveTime) ?? 17 * 60;
+  const shiftStartMin = parseHHMMToMinutes(shiftStartTime) ?? 18 * 60;
+
+  if (isTimeInRange(nowMinutes, homeTime, wakeTime)) {
+    const left = minutesUntil(nowMinutes, wakeMin);
+    return {
+      phase: 'sleep',
+      badge: 'Protected Sleep',
+      text: `Wake at ${formatHHMM(wakeTime)} · in ${formatDurationMinutes(left)}`,
+      isUrgent: false
+    };
+  }
+
+  if (isTimeInRange(nowMinutes, wakeTime, cutoffTime)) {
+    const left = minutesUntil(nowMinutes, cutoffMin);
+    return {
+      phase: 'action',
+      badge: `Pre-${formatHHMM(cutoffTime)}`,
+      text:
+        pendingCount > 0
+          ? `${formatDurationMinutes(left)} left before ${formatHHMM(cutoffTime)} prep`
+          : `All shift goals done before ${formatHHMM(cutoffTime)}!`,
+      isUrgent: pendingCount > 0 && left <= 45
+    };
+  }
+
+  if (isTimeInRange(nowMinutes, cutoffTime, leaveTime)) {
+    const left = minutesUntil(nowMinutes, leaveMin);
+    return {
+      phase: 'prep',
+      badge: 'Work Prep',
+      text: `Leave at ${formatHHMM(leaveTime)} · in ${formatDurationMinutes(left)}`,
+      isUrgent: false
+    };
+  }
+
+  if (isTimeInRange(nowMinutes, leaveTime, shiftStartTime)) {
+    const left = minutesUntil(nowMinutes, shiftStartMin);
+    return {
+      phase: 'commute',
+      badge: 'Commute In',
+      text: `Shift starts at ${formatHHMM(shiftStartTime)} · in ${formatDurationMinutes(left)}`,
+      isUrgent: false
+    };
+  }
+
+  if (isTimeInRange(nowMinutes, shiftStartTime, shiftEndTime)) {
+    const left = minutesUntil(nowMinutes, 6 * 60);
+    return {
+      phase: 'work',
+      badge: 'Night Shift',
+      text: `Shift ends 6:00 AM · ${formatDurationMinutes(left)} left`,
+      isUrgent: false
+    };
+  }
+
+  const left = minutesUntil(nowMinutes, homeMin);
+  return {
+    phase: 'commute_home',
+    badge: 'Heading Home',
+    text: `Home at ${formatHHMM(homeTime)} · in ${formatDurationMinutes(left)}`,
+    isUrgent: false
+  };
+}
+
+/**
+ * Checks whether unfinished goals should trigger the pre-prep cutoff alert.
+ */
+export function getCutoffReminderStatus(
+  now = new Date(),
+  settings = {},
+  pendingGoals = [],
+  effectiveDateKey = ''
+) {
+  const pendingTitles = Array.isArray(pendingGoals)
+    ? pendingGoals.map((g) => g.title).filter(Boolean)
+    : [];
+
+  if (pendingTitles.length === 0) {
+    return { isDue: false, shouldNotifyBrowser: false, pendingTitles: [], message: '' };
+  }
+
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const reminderMin = parseHHMMToMinutes(settings.cutoffReminderTime || '15:30') ?? 15 * 60 + 30;
+  let leaveMin = parseHHMMToMinutes(settings.leaveTime || '17:00') ?? 17 * 60;
+  if (leaveMin <= reminderMin) {
+    leaveMin = reminderMin + 90;
+  }
+
+  const isDue = nowMinutes >= reminderMin && nowMinutes < leaveMin;
+  const shouldNotifyBrowser = isDue && settings.lastCutoffNotifDate !== effectiveDateKey;
+  const cutoffLabel = formatHHMM(settings.cutoffTime || '16:00');
+  const preview = pendingTitles.slice(0, 2).join(', ');
+  const extra = pendingTitles.length > 2 ? ` +${pendingTitles.length - 2} more` : '';
+  const message = `${pendingTitles.length} goal${pendingTitles.length === 1 ? '' : 's'} unfinished before ${cutoffLabel}: ${preview}${extra}`;
+
+  return {
+    isDue,
+    shouldNotifyBrowser,
+    pendingTitles,
+    message
+  };
+}
+
+/**
+ * Computes the 8-day cycle ("Shift Wrapped") summary from dailyHistory.
+ */
+export function computeEightDayWrapped(state = {}, effectiveDateKey) {
+  const history = state.dailyHistory || {};
+  const days = getRecentMomentumDays(history, effectiveDateKey, 8);
+  const goalMap = new Map();
+  for (const g of [...(state.goals?.shift || []), ...(state.goals?.off || [])]) {
+    if (g && g.id) goalMap.set(g.id, g);
+  }
+
+  let activeDays = 0;
+  let fullWins = 0;
+  let mvwWins = 0;
+  let savedDays = 0;
+  let skippedCount = 0;
+  let totalMinutes = 0;
+  const categoryMinutes = new Map();
+  const skipReasons = new Map();
+
+  for (const day of days) {
+    const statusesObj = history[day.dateKey]?.statuses || {};
+    const entries = Object.entries(statusesObj);
+    let dayHadWin = false;
+
+    for (const [goalId, entry] of entries) {
+      if (!entry) continue;
+      const goal = goalMap.get(goalId);
+      const tag = goal?.tag || 'Focus';
+
+      if (entry.status === 'done') {
+        const mins = Math.max(1, Number(goal?.baseMinutes) || 15);
+        fullWins += 1;
+        totalMinutes += mins;
+        categoryMinutes.set(tag, (categoryMinutes.get(tag) || 0) + mins);
+        dayHadWin = true;
+      } else if (entry.status === 'mvw_done') {
+        mvwWins += 1;
+        totalMinutes += 5;
+        categoryMinutes.set(tag, (categoryMinutes.get(tag) || 0) + 5);
+        dayHadWin = true;
+      } else if (entry.status === 'streak_saved') {
+        savedDays += 1;
+        dayHadWin = true;
+      } else if (entry.status === 'skipped') {
+        skippedCount += 1;
+        const reason = String(entry.skipReason || 'Other').trim();
+        skipReasons.set(reason, (skipReasons.get(reason) || 0) + 1);
+      }
+    }
+
+    if (dayHadWin) activeDays += 1;
+  }
+
+  const totalWins = fullWins + mvwWins;
+  const categories = Array.from(categoryMinutes.entries())
+    .map(([name, minutes]) => ({
+      name,
+      minutes,
+      percent: totalMinutes > 0 ? Math.round((minutes / totalMinutes) * 100) : 0
+    }))
+    .sort((a, b) => b.minutes - a.minutes);
+
+  let topSkipReason = null;
+  for (const [reason, count] of skipReasons.entries()) {
+    if (!topSkipReason || count > topSkipReason.count) {
+      topSkipReason = { reason, count };
+    }
+  }
+
+  const caliMinutes = categoryMinutes.get('Calisthenics') || 0;
+  const secMinutes =
+    (categoryMinutes.get('Security+') || 0) +
+    (categoryMinutes.get('HTB SOC') || 0) +
+    (categoryMinutes.get('Recall') || 0) +
+    (categoryMinutes.get('Audio') || 0);
+
+  let persona = {
+    title: 'Fresh 8-Day Cycle',
+    tagline: 'Light your first win today to start building your cycle report.'
+  };
+  if (totalWins > 0) {
+    if (mvwWins >= fullWins && mvwWins >= 2) {
+      persona = {
+        title: 'Clutch MVW Survivor',
+        tagline: 'Even when night shifts hit hard, you refused to let the flame die.'
+      };
+    } else if (activeDays >= 6 && skippedCount === 0) {
+      persona = {
+        title: 'Zero-Excuse Grinder',
+        tagline: 'Locked-in consistency across your 4-on / 4-off rotation.'
+      };
+    } else if (caliMinutes > secMinutes && caliMinutes > 0) {
+      persona = {
+        title: 'Iron Shift Athlete',
+        tagline: 'Bodyweight training stayed sharp alongside your shift recovery.'
+      };
+    } else if (secMinutes >= caliMinutes && secMinutes > 0) {
+      persona = {
+        title: 'SOC Analyst in Training',
+        tagline: 'Stacking Security+ & lab reps every cycle toward January.'
+      };
+    } else {
+      persona = {
+        title: 'Night-Shift Operator',
+        tagline: 'Steady momentum across work nights and recovery days.'
+      };
+    }
+  }
+
+  const streakInfo = calculateStreak(history, effectiveDateKey, state.bestStreak);
+  const flame = getTikTokFlameStage(streakInfo.currentStreak);
+  const pet = getPetStage(streakInfo.currentStreak);
+  const topCatText = categories[0] ? `${categories[0].name} (${categories[0].minutes}m)` : 'None yet';
+
+  const shareText = [
+    `🔥 ShiftFocus 8-Day Wrapped — ${persona.title}`,
+    `• Active Days: ${activeDays}/8 | Wins: ${totalWins} (${fullWins} Full, ${mvwWins} MVW)`,
+    `• Total Focus Time: ${formatDurationMinutes(totalMinutes)} | Top Focus: ${topCatText}`,
+    `• Flame: ${streakInfo.currentStreak}d (${flame.label}) | Pet: ${state.petName || 'Byte'} (${pet.name})`
+  ].join('\n');
+
+  return {
+    days,
+    activeDays,
+    totalWins,
+    fullWins,
+    mvwWins,
+    savedDays,
+    skippedCount,
+    totalMinutes,
+    categories,
+    topSkipReason,
+    persona,
+    streakDays: streakInfo.currentStreak,
+    flame,
+    pet,
+    petName: state.petName || 'Byte',
+    shareText
+  };
+}
+
+
 

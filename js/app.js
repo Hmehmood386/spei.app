@@ -1,11 +1,15 @@
 import {
   ENERGY_MODES,
   calculateStreak,
+  computeEightDayWrapped,
   findActiveRoutineBlockId,
+  formatDurationMinutes,
   formatHHMM,
   formatTimeRange,
+  getCutoffReminderStatus,
   getPetStage,
   getRecentMomentumDays,
+  getShiftCountdownStatus,
   getShiftCycleInfo,
   getTikTokFlameStage,
   getTimeUntilShiftRollover,
@@ -38,6 +42,9 @@ let selectedFocusIndex = 0;
 let activeTimerPreset = 'goal'; // 'starter' | 'sprint' | 'goal' | 'custom'
 let customTimerSeconds = 600;
 let skipModalState = { goalId: null, reason: null };
+let dismissedCutoffDateKey = null;
+let forcedCutoffPreview = false;
+let activeWrappedSlide = 0;
 
 const el = {
   body: document.body,
@@ -67,6 +74,15 @@ const el = {
   navButtons: Array.from(document.querySelectorAll('[data-view]')),
 
   // Focus view
+  countdownBanner: document.getElementById('countdown-banner'),
+  countdownPhaseBadge: document.getElementById('countdown-phase-badge'),
+  countdownText: document.getElementById('countdown-text'),
+  openWrappedBtn: document.getElementById('open-wrapped-btn'),
+  unfinishedAlert: document.getElementById('unfinished-alert'),
+  unfinishedAlertTitle: document.getElementById('unfinished-alert-title'),
+  unfinishedAlertCopy: document.getElementById('unfinished-alert-copy'),
+  unfinishedGoalsList: document.getElementById('unfinished-goals-list'),
+  dismissUnfinishedBtn: document.getElementById('dismiss-unfinished-btn'),
   focusCardContainer: document.getElementById('focus-card-container'),
   focusDoneContainer: document.getElementById('focus-done-container'),
   focusQueuePill: document.getElementById('focus-queue-pill'),
@@ -115,13 +131,16 @@ const el = {
   dayOverrideSelect: document.getElementById('day-override-select'),
   upcomingCalendar: document.getElementById('upcoming-calendar'),
   anchorHomeInput: document.getElementById('anchor-home-input'),
+  anchorCutoffInput: document.getElementById('anchor-cutoff-input'),
   anchorLeaveInput: document.getElementById('anchor-leave-input'),
   anchorShiftInput: document.getElementById('anchor-shift-input'),
   notifPermissionBadge: document.getElementById('notif-permission-badge'),
   notifEnabledToggle: document.getElementById('notif-enabled-toggle'),
   notifTimeInput: document.getElementById('notif-time-input'),
+  cutoffReminderInput: document.getElementById('cutoff-reminder-input'),
   soundEnabledToggle: document.getElementById('sound-enabled-toggle'),
   testNotifBtn: document.getElementById('test-notif-btn'),
+  testCutoffBtn: document.getElementById('test-cutoff-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
   importJsonInput: document.getElementById('import-json-input'),
   resetDefaultsBtn: document.getElementById('reset-defaults-btn'),
@@ -193,6 +212,14 @@ const el = {
   streakMetricMvw: document.getElementById('streak-metric-mvw'),
   streakHeatmap: document.getElementById('streak-heatmap'),
   streakDayDetail: document.getElementById('streak-day-detail'),
+  wrappedModal: document.getElementById('wrapped-modal'),
+  wrappedProgressBars: document.getElementById('wrapped-progress-bars'),
+  closeWrappedBtn: document.getElementById('close-wrapped-btn'),
+  wrappedStage: document.getElementById('wrapped-stage'),
+  wrappedPrevBtn: document.getElementById('wrapped-prev-btn'),
+  wrappedStepLabel: document.getElementById('wrapped-step-label'),
+  wrappedNextBtn: document.getElementById('wrapped-next-btn'),
+  copyWrappedBtn: document.getElementById('copy-wrapped-btn'),
   sparkLayer: document.getElementById('spark-layer'),
 
   toastRegion: document.getElementById('toast-region')
@@ -457,7 +484,6 @@ function completeGoal(goalId, sourceLabel = 'Marked done') {
 
 function renderHeader(cycle, streak) {
   const formattedDate = cycle.effectiveDate.toLocaleDateString('en-US', {
-    weekday: 'short',
     month: 'short',
     day: 'numeric'
   });
@@ -547,7 +573,43 @@ function renderHeader(cycle, streak) {
   }
 }
 
+function renderCountdownAndAlerts(cycle) {
+  const pending = getPendingGoals(cycle);
+  const now = new Date();
+  const status = getShiftCountdownStatus(now, state.settings, cycle.dayType, pending.length);
+
+  el.countdownPhaseBadge.textContent = status.badge;
+  el.countdownText.textContent = status.text;
+  el.countdownBanner.classList.toggle('is-urgent', status.isUrgent);
+
+  const reminder = getCutoffReminderStatus(now, state.settings, pending, cycle.effectiveDateKey);
+  const showBanner =
+    pending.length > 0 &&
+    ((reminder.isDue && dismissedCutoffDateKey !== cycle.effectiveDateKey) || forcedCutoffPreview);
+
+  el.unfinishedAlert.classList.toggle('hidden', !showBanner);
+  if (showBanner) {
+    const cutoffLabel = formatHHMM(state.settings.cutoffTime || '16:00');
+    el.unfinishedAlertTitle.textContent = `Unfinished before ${cutoffLabel} prep`;
+    el.unfinishedAlertCopy.textContent = `${pending.length} goal${pending.length === 1 ? '' : 's'} left — knock out a 5-min win or full rep now:`;
+    el.unfinishedGoalsList.innerHTML = '';
+    for (const g of pending) {
+      const chip = document.createElement('span');
+      chip.className = 'unfinished-goal-chip';
+      chip.textContent = g.title;
+      el.unfinishedGoalsList.appendChild(chip);
+    }
+  }
+
+  if (reminder.shouldNotifyBrowser && state.settings.notificationsEnabled) {
+    state.settings.lastCutoffNotifDate = cycle.effectiveDateKey;
+    saveState(state);
+    sendBrowserNotification(`Unfinished Goals · ${formatHHMM(state.settings.cutoffTime || '16:00')} Cutoff`, reminder.message);
+  }
+}
+
 function renderFocusView(cycle, streak) {
+  renderCountdownAndAlerts(cycle);
   const { goal, pending, index } = getActiveFocusGoal(cycle);
   if (!goal) {
     el.focusCardContainer.classList.add('hidden');
@@ -744,10 +806,12 @@ function renderSettingsView(cycle) {
   el.shiftStartInput.value = state.settings.shiftStartDate;
   el.dayOverrideSelect.value = state.settings.dayOverride;
   el.anchorHomeInput.value = state.settings.homeTime || '07:00';
+  el.anchorCutoffInput.value = state.settings.cutoffTime || '16:00';
   el.anchorLeaveInput.value = state.settings.leaveTime || '17:00';
   el.anchorShiftInput.value = state.settings.shiftStartTime || '18:00';
   el.notifEnabledToggle.checked = state.settings.notificationsEnabled;
   el.notifTimeInput.value = state.settings.nudgeTime;
+  el.cutoffReminderInput.value = state.settings.cutoffReminderTime || '15:30';
   el.soundEnabledToggle.checked = state.settings.soundEnabled;
 
   const perm = getNotificationPermission();
@@ -1089,6 +1153,135 @@ function restoreMissedStreak() {
   showToast(`Flame restored to ${updated.currentStreak} days!`);
 }
 
+// --- 8-Day Shift Wrapped Story Modal ---
+function renderWrappedSlide() {
+  const cycle = getCycle();
+  const wrapped = computeEightDayWrapped(state, cycle.effectiveDateKey);
+
+  el.wrappedProgressBars.innerHTML = '';
+  for (let i = 0; i < 4; i += 1) {
+    const bar = document.createElement('button');
+    bar.type = 'button';
+    bar.className = `wrapped-bar-btn${i < activeWrappedSlide ? ' is-passed' : ''}${i === activeWrappedSlide ? ' is-active' : ''}`;
+    bar.setAttribute('aria-label', `Wrapped slide ${i + 1}`);
+    bar.addEventListener('click', () => {
+      activeWrappedSlide = i;
+      renderWrappedSlide();
+    });
+    el.wrappedProgressBars.appendChild(bar);
+  }
+
+  el.wrappedStepLabel.textContent = `${activeWrappedSlide + 1} / 4`;
+  el.wrappedPrevBtn.disabled = activeWrappedSlide === 0;
+  el.wrappedNextBtn.textContent = activeWrappedSlide === 3 ? 'Done ✓' : 'Next ›';
+
+  if (activeWrappedSlide === 0) {
+    el.wrappedStage.innerHTML = `
+      <p class="wrapped-eyebrow">Your 8-Day Cycle Identity</p>
+      <h3 class="wrapped-persona-title">${escapeHtml(wrapped.persona.title)}</h3>
+      <p class="wrapped-hero-stat">${wrapped.activeDays}/8 <span style="font-size:1.1rem;font-weight:700;color:var(--muted);">active days</span></p>
+      <p class="wrapped-sub">${escapeHtml(wrapped.persona.tagline)}</p>
+      <div class="wrapped-stat-pills">
+        <span class="queue-pill">${wrapped.totalWins} Total Wins</span>
+        <span class="queue-pill">${wrapped.fullWins} Full</span>
+        <span class="queue-pill">${wrapped.mvwWins} MVW</span>
+      </div>
+    `;
+  } else if (activeWrappedSlide === 1) {
+    const topCats = wrapped.categories.slice(0, 4);
+    const catsHtml =
+      topCats.length > 0
+        ? topCats
+            .map(
+              (cat) => `
+          <div class="wrapped-cat-row">
+            <div class="wrapped-cat-meta">
+              <span>${escapeHtml(cat.name)}</span>
+              <span>${formatDurationMinutes(cat.minutes)} (${cat.percent}%)</span>
+            </div>
+            <div class="wrapped-cat-track">
+              <div class="wrapped-cat-fill" style="width:${Math.max(8, cat.percent)}%"></div>
+            </div>
+          </div>`
+            )
+            .join('')
+        : `<p class="wrapped-sub">Complete a timer or Mark Done on a goal to see your category time split here.</p>`;
+
+    el.wrappedStage.innerHTML = `
+      <p class="wrapped-eyebrow">Time Invested (Last 8 Days)</p>
+      <p class="wrapped-hero-stat">${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
+      <div class="wrapped-cat-list">${catsHtml}</div>
+    `;
+  } else if (activeWrappedSlide === 2) {
+    const skipTitle = wrapped.topSkipReason
+      ? `${escapeHtml(wrapped.topSkipReason.reason)} (${wrapped.topSkipReason.count}x)`
+      : 'Zero full skips logged';
+    const skipAdvice = wrapped.topSkipReason
+      ? 'ShiftFocus shrunk friction with 5-min Minimum Viable Wins so your streak kept moving.'
+      : 'Clean execution — whenever energy dipped, you protected the streak!';
+
+    el.wrappedStage.innerHTML = `
+      <p class="wrapped-eyebrow">Friction &amp; Clutch Saves</p>
+      <p class="wrapped-hero-stat">${wrapped.mvwWins} <span style="font-size:1.1rem;font-weight:700;color:var(--muted);">MVW saves</span></p>
+      <div class="wrapped-insight-box">
+        <strong>#1 Skip Trigger: ${skipTitle}</strong>
+        <p class="wrapped-sub">${skipAdvice}</p>
+      </div>
+      <div class="wrapped-stat-pills">
+        <span class="queue-pill">${wrapped.savedDays} Streak Save${wrapped.savedDays === 1 ? '' : 's'} used</span>
+        <span class="queue-pill">${wrapped.skippedCount} Skipped</span>
+      </div>
+    `;
+  } else {
+    el.wrappedStage.innerHTML = `
+      <p class="wrapped-eyebrow">Flame &amp; Cyber Companion</p>
+      <p class="wrapped-hero-stat" style="color:${wrapped.flame.flameColor}">${wrapped.streakDays}d <span style="font-size:1.1rem;font-weight:800;">${escapeHtml(wrapped.flame.label)}</span></p>
+      <div class="wrapped-insight-box">
+        <strong>${escapeHtml(wrapped.petName)} · ${escapeHtml(wrapped.pet.name)}</strong>
+        <p class="wrapped-sub">${escapeHtml(wrapped.pet.hint)}</p>
+      </div>
+      <p class="wrapped-sub">Ready for the next 4-on / 4-off block. Share your cycle stats or lock in your next rep!</p>
+    `;
+  }
+}
+
+function openWrappedModal() {
+  activeWrappedSlide = 0;
+  renderWrappedSlide();
+  el.wrappedModal.classList.remove('hidden');
+}
+
+function closeWrappedModal() {
+  el.wrappedModal.classList.add('hidden');
+}
+
+async function copyWrappedSummary() {
+  const cycle = getCycle();
+  const wrapped = computeEightDayWrapped(state, cycle.effectiveDateKey);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(wrapped.shareText);
+      showToast('8-Day Wrapped copied for Discord!');
+      return;
+    }
+  } catch {
+    // Fallback below
+  }
+  const area = document.createElement('textarea');
+  area.value = wrapped.shareText;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  try {
+    document.execCommand('copy');
+    showToast('8-Day Wrapped copied for Discord!');
+  } catch {
+    showToast('Copy unavailable in this browser.');
+  }
+  area.remove();
+}
+
 // --- Routine Block CRUD Modal ---
 function openRoutineModal(block = null, defaultList = activeRoutineTab || getCycle().dayType) {
   if (block) {
@@ -1266,6 +1459,33 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       setThemeColor(btn.dataset.themeOption, true);
     });
+  });
+
+  el.openWrappedBtn.addEventListener('click', openWrappedModal);
+  el.closeWrappedBtn.addEventListener('click', closeWrappedModal);
+  el.wrappedModal.addEventListener('click', (event) => {
+    if (event.target === el.wrappedModal) closeWrappedModal();
+  });
+  el.wrappedPrevBtn.addEventListener('click', () => {
+    if (activeWrappedSlide > 0) {
+      activeWrappedSlide -= 1;
+      renderWrappedSlide();
+    }
+  });
+  el.wrappedNextBtn.addEventListener('click', () => {
+    if (activeWrappedSlide < 3) {
+      activeWrappedSlide += 1;
+      renderWrappedSlide();
+    } else {
+      closeWrappedModal();
+    }
+  });
+  el.copyWrappedBtn.addEventListener('click', copyWrappedSummary);
+
+  el.dismissUnfinishedBtn.addEventListener('click', () => {
+    dismissedCutoffDateKey = getCycle().effectiveDateKey;
+    forcedCutoffPreview = false;
+    el.unfinishedAlert.classList.add('hidden');
   });
 
   el.energyButtons.forEach((btn) => {
@@ -1518,19 +1738,25 @@ function bindEvents() {
   el.anchorHomeInput.addEventListener('change', () => {
     state.settings.homeTime = el.anchorHomeInput.value || '07:00';
     saveState(state);
-    renderRoutineView(getCycle());
+    renderAll();
+  });
+
+  el.anchorCutoffInput.addEventListener('change', () => {
+    state.settings.cutoffTime = el.anchorCutoffInput.value || '16:00';
+    saveState(state);
+    renderAll();
   });
 
   el.anchorLeaveInput.addEventListener('change', () => {
     state.settings.leaveTime = el.anchorLeaveInput.value || '17:00';
     saveState(state);
-    renderRoutineView(getCycle());
+    renderAll();
   });
 
   el.anchorShiftInput.addEventListener('change', () => {
     state.settings.shiftStartTime = el.anchorShiftInput.value || '18:00';
     saveState(state);
-    renderRoutineView(getCycle());
+    renderAll();
   });
 
   el.notifEnabledToggle.addEventListener('change', async () => {
@@ -1551,8 +1777,14 @@ function bindEvents() {
   });
 
   el.notifTimeInput.addEventListener('change', () => {
-    state.settings.nudgeTime = el.notifTimeInput.value || '16:30';
+    state.settings.nudgeTime = el.notifTimeInput.value || '14:45';
     saveState(state);
+  });
+
+  el.cutoffReminderInput.addEventListener('change', () => {
+    state.settings.cutoffReminderTime = el.cutoffReminderInput.value || '15:30';
+    saveState(state);
+    renderCountdownAndAlerts(getCycle());
   });
 
   el.soundEnabledToggle.addEventListener('change', () => {
@@ -1575,6 +1807,28 @@ function bindEvents() {
           : 'Notifications are blocked; enable them in browser site settings.';
     }
     renderSettingsView(getCycle());
+  });
+
+  el.testCutoffBtn.addEventListener('click', async () => {
+    const cycle = getCycle();
+    const pending = getPendingGoals(cycle);
+    if (pending.length === 0) {
+      el.backupStatus.textContent = 'All today’s goals are already finished!';
+      showToast('No unfinished goals left today!');
+      return;
+    }
+    forcedCutoffPreview = true;
+    dismissedCutoffDateKey = null;
+    switchView('focus');
+    renderCountdownAndAlerts(cycle);
+    const preview = pending.slice(0, 2).map((g) => g.title).join(', ');
+    if (getNotificationPermission() === 'granted') {
+      sendBrowserNotification(
+        `Unfinished Goals · ${formatHHMM(state.settings.cutoffTime || '16:00')} Cutoff`,
+        `${pending.length} unfinished: ${preview}`
+      );
+    }
+    showToast(`${pending.length} unfinished goal${pending.length === 1 ? '' : 's'} highlighted!`);
   });
 
   el.exportJsonBtn.addEventListener('click', () => {
@@ -1637,6 +1891,7 @@ function startNudgeChecker() {
     const cycle = getCycle();
     const streak = calculateStreak(state.dailyHistory, cycle.effectiveDateKey, state.bestStreak);
     renderHeader(cycle, streak);
+    renderCountdownAndAlerts(cycle);
     if (activeView === 'routine') {
       renderRoutineView(cycle);
     }
