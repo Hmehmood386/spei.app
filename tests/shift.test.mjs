@@ -3,17 +3,13 @@ import assert from 'node:assert/strict';
 import {
   MILESTONE_DAYS,
   calculateStreak,
-  computeDailyTaskCountdowns,
-  computeEightDayWrapped,
   findActiveRoutineBlockId,
   formatDateKey,
-  formatHMS,
   getCutoffReminderStatus,
   getEffectiveShiftDate,
   getMilestoneCelebration,
   getPetStage,
   getRecentMomentumDays,
-  getShiftCountdownStatus,
   getShiftCycleInfo,
   getStreakTier,
   getTikTokFlameStage,
@@ -343,28 +339,14 @@ test('TikTok flame stages, rollover countdown, Streak Restore, and Cyber Pet evo
   assert.equal(normalized.petName, 'Hex');
 });
 
-test('countdown banner phases, unfinished cutoff reminder, and 8-day Shift Wrapped compute accurately', () => {
+test('unfinished cutoff reminder triggers before prep cutoff when goals are pending', () => {
   const settings = {
-    homeTime: '07:00',
     cutoffTime: '16:00',
     cutoffReminderTime: '15:30',
     leaveTime: '17:00',
-    shiftStartTime: '18:00',
     lastCutoffNotifDate: null
   };
 
-  // Pre-4 PM action window (15:20 -> 40m left, urgent when pending > 0)
-  const actionBanner = getShiftCountdownStatus(new Date(2026, 11, 14, 15, 20, 0), settings, 'shift', 2);
-  assert.equal(actionBanner.phase, 'action');
-  assert.equal(actionBanner.isUrgent, true);
-  assert.ok(actionBanner.text.includes('40m'));
-
-  // Work prep window (16:15 -> Leave at 5:00 PM in 45m)
-  const prepBanner = getShiftCountdownStatus(new Date(2026, 11, 14, 16, 15, 0), settings, 'shift', 1);
-  assert.equal(prepBanner.phase, 'prep');
-  assert.ok(prepBanner.text.includes('45m'));
-
-  // Cutoff reminder triggers at 15:40 when goals are pending
   const pendingGoals = [{ id: 'shift-calisthenics', title: 'Pre-Shift Calisthenics' }];
   const due = getCutoffReminderStatus(new Date(2026, 11, 14, 15, 40, 0), settings, pendingGoals, '2026-12-14');
   assert.equal(due.isDue, true);
@@ -373,97 +355,6 @@ test('countdown banner phases, unfinished cutoff reminder, and 8-day Shift Wrapp
 
   const notDueYet = getCutoffReminderStatus(new Date(2026, 11, 14, 15, 0, 0), settings, pendingGoals, '2026-12-14');
   assert.equal(notDueYet.isDue, false);
-
-  // 8-Day Shift Wrapped summary aggregation
-  const state = createDefaultState(new Date(2026, 11, 14, 18, 0, 0));
-  state.petName = 'Hex';
-  state.dailyHistory = {
-    '2026-12-12': {
-      statuses: {
-        'shift-calisthenics': { status: 'done' },
-        'shift-secplus-qs': { status: 'mvw_done' }
-      }
-    },
-    '2026-12-13': {
-      statuses: {
-        'shift-calisthenics': { status: 'skipped', skipReason: 'Too tired' },
-        'shift-flashcards': { status: 'mvw_done' }
-      }
-    },
-    '2026-12-14': {
-      statuses: {
-        'off-htb-module': { status: 'done' }
-      }
-    }
-  };
-  const wrapped = computeEightDayWrapped(state, '2026-12-14');
-  assert.equal(wrapped.activeDays, 3);
-  assert.equal(wrapped.fullWins, 2);
-  assert.equal(wrapped.mvwWins, 2);
-  assert.equal(wrapped.totalWins, 4);
-  assert.equal(wrapped.totalMinutes, 15 + 5 + 5 + 45);
-  assert.equal(wrapped.topSkipReason.reason, 'Too tired');
-  assert.equal(wrapped.categories[0].name, 'HTB SOC');
-  assert.equal(wrapped.pillars.length, 3);
-  assert.equal(wrapped.pillars[0].name, 'HTB SOC');
-  assert.equal(wrapped.pillars[0].minutes, 45);
-  assert.equal(wrapped.shiftStats.totalDays + wrapped.offStats.totalDays, 8);
-  assert.equal(wrapped.peakDay.dateKey, '2026-12-14');
-  assert.equal(wrapped.consistencyPct, 38);
-  assert.equal(wrapped.grade, 'B');
-  assert.ok(wrapped.daysToSecPlusJan >= 0);
-  assert.equal(wrapped.petName, 'Hex');
-  assert.ok(wrapped.shareText.includes('ShiftFocus 8-Day Wrapped'));
-});
-
-test('getShiftCountdownStatus adapts dynamically to active Focus task and pre-4 PM fit', () => {
-  const settings = {
-    homeTime: '07:00',
-    cutoffTime: '16:00',
-    leaveTime: '17:00',
-    shiftStartTime: '18:00',
-    cutoffReminderMinutes: 30
-  };
-  const at1535 = new Date(2026, 11, 14, 15, 35, 0); // 25m before 16:00
-
-  const fitsTask = getShiftCountdownStatus(
-    at1535,
-    settings,
-    'shift',
-    2,
-    { id: 'shift-calisthenics', title: 'Pre-Shift Calisthenics', targetMinutes: 15 },
-    []
-  );
-  assert.ok(fitsTask.text.includes('Pre-Shift Calisthenics (15m)'));
-  assert.ok(fitsTask.text.includes('25m left'));
-
-  const overflowTask = getShiftCountdownStatus(
-    at1535,
-    settings,
-    'shift',
-    2,
-    { id: 'shift-htb', title: 'HTB Lab Deep Dive', targetMinutes: 45 },
-    []
-  );
-  assert.equal(overflowTask.isUrgent, true);
-  assert.ok(overflowTask.text.includes('HTB Lab Deep Dive (45m)'));
-  assert.ok(overflowTask.text.includes('5m MVW'));
-
-  // Day Off linked routine slot countdown
-  const routineOff = [
-    { id: 'off-1', title: 'HTB Block', start: '13:00', end: '15:00', linkedGoalId: 'off-htb-module' }
-  ];
-  const at1415 = new Date(2026, 11, 14, 14, 15, 0);
-  const activeSlot = getShiftCountdownStatus(
-    at1415,
-    settings,
-    'off',
-    2,
-    { id: 'off-htb-module', title: 'Complete 1 HTB SOC Lab Section', targetMinutes: 40 },
-    routineOff
-  );
-  assert.equal(activeSlot.badge, 'Active Slot');
-  assert.ok(activeSlot.text.includes('45m left in slot'));
 });
 
 test('getMilestoneCelebration resolves 3d, 10d, 30d, 100d milestones only', () => {
@@ -476,79 +367,4 @@ test('getMilestoneCelebration resolves 3d, 10d, 30d, 100d milestones only', () =
   assert.ok(m3.title.includes('3-Day'));
   assert.equal(m100.flameColor, '#00d4ff');
   assert.ok(m100.title.includes('100-Day'));
-});
-
-test('formatHMS formats seconds into HH:MM:SS cleanly', () => {
-  assert.equal(formatHMS(0).formatted, '00:00:00');
-  const hms = formatHMS(3665);
-  assert.equal(hms.hh, '01');
-  assert.equal(hms.mm, '01');
-  assert.equal(hms.ss, '05');
-  assert.equal(hms.formatted, '01:01:05');
-});
-
-test('computeDailyTaskCountdowns aligns Shift vs Off days, clears completed tasks, and supports phase & custom slots', () => {
-  const fresh = createDefaultState(new Date(2026, 11, 14, 14, 0, 0));
-  const shiftGoals = fresh.goals.shift;
-  const shiftRoutine = fresh.routine.shift;
-  const offGoals = fresh.goals.off;
-  const offRoutine = fresh.routine.off;
-  const settings = fresh.settings;
-
-  // At 14:35 on Shift Day: Calisthenics (14:45) is 10m away; all 3 tasks are pre-4 PM
-  const at1435 = new Date(2026, 11, 14, 14, 35, 0);
-  const res1 = computeDailyTaskCountdowns(at1435, settings, 'shift', shiftGoals, {}, shiftRoutine, 'normal');
-  assert.equal(res1.pendingCount, 3);
-  assert.equal(res1.phaseInfo.id, 'action');
-  assert.equal(res1.cutoffBudget.fitsAllBeforeCutoff, true);
-  assert.equal(res1.nextTask.goalId, 'shift-calisthenics');
-  assert.equal(res1.nextTask.hms.formatted, '00:10:00');
-  assert.deepEqual(
-    res1.queue.map((q) => q.goalId),
-    ['shift-calisthenics', 'shift-htb-micro', 'shift-secplus-qs']
-  );
-
-  // Completing Calisthenics removes its countdown and promotes HTB Micro-Lab to Hero Spotlight
-  const statusesAfterOne = {
-    'shift-calisthenics': { status: 'done' }
-  };
-  const res2 = computeDailyTaskCountdowns(at1435, settings, 'shift', shiftGoals, statusesAfterOne, shiftRoutine, 'normal');
-  assert.equal(res2.pendingCount, 2);
-  assert.equal(res2.completedCount, 1);
-  assert.equal(res2.nextTask.goalId, 'shift-htb-micro');
-  assert.equal(res2.queue.some((q) => q.goalId === 'shift-calisthenics'), false);
-
-  // Completing all 3 Shift tasks sets allDone true, empty queue, and live rollover countdown
-  const allShiftDone = {
-    'shift-calisthenics': { status: 'done' },
-    'shift-htb-micro': { status: 'mvw_done' },
-    'shift-secplus-qs': { status: 'done' }
-  };
-  const resDone = computeDailyTaskCountdowns(at1435, settings, 'shift', shiftGoals, allShiftDone, shiftRoutine, 'normal');
-  assert.equal(resDone.allDone, true);
-  assert.equal(resDone.nextTask, null);
-  assert.equal(resDone.queue.length, 0);
-  assert.ok(resDone.rolloverSeconds > 0);
-
-  // Overnight at 02:00 AM on Shift Day: phase is Night Shift and zero Shift anchors leak post-4 PM goals
-  const at0200 = new Date(2026, 11, 15, 2, 0, 0);
-  const resNight = computeDailyTaskCountdowns(at0200, settings, 'shift', shiftGoals, {}, shiftRoutine, 'normal');
-  assert.equal(resNight.phaseInfo.id, 'work');
-  assert.equal(resNight.cutoffBudget.isPastCutoff, true);
-
-  // Day Off at 10:15 AM: orders all 4 Day Off tasks chronologically and excludes Shift Work/Leave anchors
-  const at1015 = new Date(2026, 11, 14, 10, 15, 0);
-  const customOffGoals = [
-    ...offGoals,
-    { id: 'off-custom-slot', title: 'Custom Mobility', baseMinutes: 10, tag: 'Mobility', scheduledStart: '12:00', scheduledEnd: '12:20' }
-  ];
-  const resOff = computeDailyTaskCountdowns(at1015, settings, 'off', customOffGoals, {}, offRoutine, 'normal');
-  assert.equal(resOff.phaseInfo.id, 'off_morning');
-  assert.equal(resOff.nextTask.goalId, 'off-calisthenics');
-  assert.equal(resOff.nextTask.hms.formatted, '00:15:00');
-  assert.deepEqual(
-    resOff.queue.map((q) => q.goalId),
-    ['off-calisthenics', 'off-custom-slot', 'off-practice-exam', 'off-htb-module', 'off-weak-domains']
-  );
-  assert.equal(resOff.anchors.some((a) => a.id === 'leave' || a.id === 'shift'), false);
 });

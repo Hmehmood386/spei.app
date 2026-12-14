@@ -1,18 +1,13 @@
 import {
   ENERGY_MODES,
   calculateStreak,
-  computeDailyTaskCountdowns,
-  computeEightDayWrapped,
   findActiveRoutineBlockId,
-  formatDurationMinutes,
-  formatHMS,
   formatHHMM,
   formatTimeRange,
   getCutoffReminderStatus,
   getMilestoneCelebration,
   getPetStage,
   getRecentMomentumDays,
-  getShiftCountdownStatus,
   getShiftCycleInfo,
   getTikTokFlameStage,
   getTimeUntilShiftRollover,
@@ -47,8 +42,6 @@ let customTimerSeconds = 600;
 let skipModalState = { goalId: null, reason: null };
 let dismissedCutoffDateKey = null;
 let forcedCutoffPreview = false;
-let activeWrappedSlide = 0;
-let lastCountdownSignature = '';
 
 const el = {
   body: document.body,
@@ -71,7 +64,6 @@ const el = {
   themeSwatchButtons: Array.from(document.querySelectorAll('[data-theme-option]')),
   viewPanels: {
     focus: document.getElementById('view-focus'),
-    countdown: document.getElementById('view-countdown'),
     routine: document.getElementById('view-routine'),
     goals: document.getElementById('view-goals'),
     settings: document.getElementById('view-settings')
@@ -79,11 +71,6 @@ const el = {
   navButtons: Array.from(document.querySelectorAll('[data-view]')),
 
   // Focus view
-  countdownBanner: document.getElementById('countdown-banner'),
-  openCountdownViewBtn: document.getElementById('open-countdown-view-btn'),
-  countdownPhaseBadge: document.getElementById('countdown-phase-badge'),
-  countdownText: document.getElementById('countdown-text'),
-  openWrappedBtn: document.getElementById('open-wrapped-btn'),
   unfinishedAlert: document.getElementById('unfinished-alert'),
   unfinishedAlertTitle: document.getElementById('unfinished-alert-title'),
   unfinishedAlertCopy: document.getElementById('unfinished-alert-copy'),
@@ -116,45 +103,6 @@ const el = {
   doneSummaryPills: document.getElementById('done-summary-pills'),
   doneAddGoalBtn: document.getElementById('done-add-goal-btn'),
   doneManageGoalsBtn: document.getElementById('done-manage-goals-btn'),
-
-  // Dedicated Countdown view
-  cdDayBadge: document.getElementById('cd-day-badge'),
-  cdDayModePills: Array.from(document.querySelectorAll('[data-cd-override]')),
-  cdPhaseBadge: document.getElementById('cd-phase-badge'),
-  cdPhaseLabel: document.getElementById('cd-phase-label'),
-  cdPhaseTimer: document.getElementById('cd-phase-timer'),
-  cdBudgetPill: document.getElementById('cd-budget-pill'),
-  cdProgressLabel: document.getElementById('cd-progress-label'),
-  cdRemainingMeta: document.getElementById('cd-remaining-meta'),
-  cdLiveClock: document.getElementById('cd-live-clock'),
-  cdProgressFill: document.getElementById('cd-progress-fill'),
-  cdHeroCard: document.getElementById('cd-hero-card'),
-  cdHeroRank: document.getElementById('cd-hero-rank'),
-  cdHeroTag: document.getElementById('cd-hero-tag'),
-  cdHeroState: document.getElementById('cd-hero-state'),
-  cdHeroTitle: document.getElementById('cd-hero-title'),
-  cdHeroWindow: document.getElementById('cd-hero-window'),
-  cdHeroClockLabel: document.getElementById('cd-hero-clock-label'),
-  cdHeroH: document.getElementById('cd-hero-h'),
-  cdHeroM: document.getElementById('cd-hero-m'),
-  cdHeroS: document.getElementById('cd-hero-s'),
-  cdHeroWindowBar: document.getElementById('cd-hero-window-bar'),
-  cdHeroFit: document.getElementById('cd-hero-fit'),
-  cdHeroFocusBtn: document.getElementById('cd-hero-focus-btn'),
-  cdHeroDoneBtn: document.getElementById('cd-hero-done-btn'),
-  cdHeroMvwBtn: document.getElementById('cd-hero-mvw-btn'),
-  cdHeroSkipBtn: document.getElementById('cd-hero-skip-btn'),
-  cdAllDoneCard: document.getElementById('cd-all-done-card'),
-  cdAllDoneSub: document.getElementById('cd-all-done-sub'),
-  cdResetClock: document.getElementById('cd-reset-clock'),
-  cdDoneWrappedBtn: document.getElementById('cd-done-wrapped-btn'),
-  cdDoneAddGoalBtn: document.getElementById('cd-done-add-goal-btn'),
-  cdQueueSection: document.getElementById('cd-queue-section'),
-  cdQueueCount: document.getElementById('cd-queue-count'),
-  cdQueueList: document.getElementById('cd-queue-list'),
-  cdAnchorsHeading: document.getElementById('cd-anchors-heading'),
-  cdOpenWrappedBtn: document.getElementById('cd-open-wrapped-btn'),
-  cdAnchorsGrid: document.getElementById('cd-anchors-grid'),
 
   // Routine view
   routineTabShift: document.getElementById('routine-tab-shift'),
@@ -215,8 +163,6 @@ const el = {
   goalMinutesInput: document.getElementById('goal-minutes-input'),
   goalTagInput: document.getElementById('goal-tag-input'),
   goalMvwInput: document.getElementById('goal-mvw-input'),
-  goalStartInput: document.getElementById('goal-start-input'),
-  goalEndInput: document.getElementById('goal-end-input'),
 
   // Routine Modal
   routineModal: document.getElementById('routine-modal'),
@@ -259,14 +205,6 @@ const el = {
   streakMetricMvw: document.getElementById('streak-metric-mvw'),
   streakHeatmap: document.getElementById('streak-heatmap'),
   streakDayDetail: document.getElementById('streak-day-detail'),
-  wrappedModal: document.getElementById('wrapped-modal'),
-  wrappedProgressBars: document.getElementById('wrapped-progress-bars'),
-  closeWrappedBtn: document.getElementById('close-wrapped-btn'),
-  wrappedStage: document.getElementById('wrapped-stage'),
-  wrappedPrevBtn: document.getElementById('wrapped-prev-btn'),
-  wrappedStepLabel: document.getElementById('wrapped-step-label'),
-  wrappedNextBtn: document.getElementById('wrapped-next-btn'),
-  copyWrappedBtn: document.getElementById('copy-wrapped-btn'),
   milestoneOverlay: document.getElementById('milestone-overlay'),
   milestoneStage: document.getElementById('milestone-stage'),
   milestoneDaysChip: document.getElementById('milestone-days-chip'),
@@ -667,42 +605,9 @@ function renderHeader(cycle, streak) {
   }
 }
 
-function getCountdownSnapshot(cycle, now = new Date()) {
-  const dayGoals = state.goals[cycle.dayType] || [];
-  const dayRecord = getDayRecord(cycle.effectiveDateKey);
-  const routineBlocks = state.routine?.[cycle.dayType] || [];
-  return computeDailyTaskCountdowns(
-    now,
-    state.settings,
-    cycle.dayType,
-    dayGoals,
-    dayRecord.statuses,
-    routineBlocks,
-    state.settings.energy
-  );
-}
-
-function renderCountdownAndAlerts(cycle, checkCutoffNotify = true) {
+function renderCutoffAlerts(cycle) {
   const pending = getPendingGoals(cycle);
   const now = new Date();
-  const data = getCountdownSnapshot(cycle, now);
-
-  if (data.allDone || !data.nextTask) {
-    el.countdownPhaseBadge.textContent = 'All Clear ✓';
-    el.countdownText.textContent = 'All tasks completed for today!';
-    el.countdownBanner.classList.toggle('is-urgent', false);
-  } else {
-    const task = data.nextTask;
-    el.countdownPhaseBadge.textContent =
-      task.state === 'live'
-        ? `Live Slot · 1/${data.pendingCount}`
-        : `Up Next · 1/${data.pendingCount}`;
-    el.countdownText.textContent = `${task.title} · ${task.hms.formatted}`;
-    el.countdownBanner.classList.toggle('is-urgent', task.isUrgent);
-  }
-
-  if (!checkCutoffNotify) return;
-
   const reminder = getCutoffReminderStatus(now, state.settings, pending, cycle.effectiveDateKey);
   const showBanner =
     pending.length > 0 &&
@@ -729,231 +634,8 @@ function renderCountdownAndAlerts(cycle, checkCutoffNotify = true) {
   }
 }
 
-function focusGoalById(goalId, startMvw = false) {
-  const cycle = getCycle();
-  if (startMvw) {
-    const dayRecord = getDayRecord(cycle.effectiveDateKey);
-    const existing = dayRecord.statuses[goalId];
-    dayRecord.statuses[goalId] = {
-      status: 'mvw_active',
-      skipReason: existing?.skipReason || null,
-      completedAt: null
-    };
-    saveState(state);
-  }
-
-  const pending = getPendingGoals(cycle);
-  const idx = pending.findIndex((g) => g.id === goalId);
-  if (idx === -1) return;
-
-  if (timer.getSnapshot().running) {
-    timer.pause();
-  }
-  selectedFocusIndex = idx;
-  activeTimerPreset = startMvw ? 'starter' : 'goal';
-  switchView('focus');
-  renderAll();
-  syncTimerToActiveGoal(true);
-  if (startMvw) {
-    timer.start();
-    persistTimerSnapshot(timer.getSnapshot());
-    renderTimerVisuals(timer.getSnapshot());
-    showToast('Switched to 5-min Minimum Viable Win!');
-  }
-}
-
-function renderCountdownView(cycle, forceRebuild = false) {
-  if (!el.cdHeroCard) return;
-  const now = new Date();
-  const data = getCountdownSnapshot(cycle, now);
-
-  if (el.cdLiveClock) {
-    el.cdLiveClock.textContent = now.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
-  }
-
-  if (el.cdPhaseTimer && data.phaseInfo) {
-    el.cdPhaseTimer.textContent = `${data.phaseInfo.nextChangeLabel} ${formatHMS(data.phaseInfo.nextChangeSeconds).formatted}`;
-  }
-
-  const cleared = data.completedCount + data.skippedCount;
-  const ratio = data.totalCount > 0 ? Math.min(1, cleared / data.totalCount) : 0;
-  el.cdProgressLabel.textContent = `${data.completedCount} of ${data.totalCount} cleared`;
-  el.cdRemainingMeta.textContent =
-    data.pendingCount > 0
-      ? `${data.pendingCount} left · ${formatDurationMinutes(data.remainingMinutes)} total`
-      : '0 left · All done!';
-  el.cdProgressFill.style.width = `${Math.round(ratio * 100)}%`;
-
-  const signature = [
-    cycle.effectiveDateKey,
-    cycle.dayType,
-    state.settings.dayOverride,
-    state.settings.energy,
-    state.settings.cutoffTime,
-    data.phaseInfo?.id,
-    data.cutoffBudget?.isPastCutoff,
-    data.cutoffBudget?.fitsAllBeforeCutoff,
-    data.completedCount,
-    data.skippedCount,
-    data.queue.map((q) => `${q.goalId}:${q.state}:${q.isMvw}:${q.fitsInWindow}`).join('|'),
-    data.anchors.map((a) => `${a.id}:${a.passed}`).join('|')
-  ].join('::');
-
-  const needsRebuild = forceRebuild || signature !== lastCountdownSignature;
-  lastCountdownSignature = signature;
-
-  if (needsRebuild) {
-    if (el.cdDayBadge) {
-      el.cdDayBadge.textContent = cycle.badgeText;
-      el.cdDayBadge.classList.toggle('is-shift', cycle.dayType === 'shift');
-      el.cdDayBadge.classList.toggle('is-off', cycle.dayType === 'off');
-    }
-    for (const pill of el.cdDayModePills) {
-      pill.classList.toggle('is-active', pill.dataset.cdOverride === state.settings.dayOverride);
-    }
-    if (el.cdPhaseBadge && data.phaseInfo) {
-      el.cdPhaseBadge.textContent = data.phaseInfo.badge;
-      el.cdPhaseLabel.textContent = data.phaseInfo.label;
-    }
-    if (el.cdBudgetPill) {
-      let budgetText = '';
-      let isTight = false;
-      if (cycle.dayType === 'shift') {
-        if (data.pendingCount === 0) {
-          budgetText = `All pre-${formatHHMM(state.settings.cutoffTime || '16:00')} Shift Day tasks complete!`;
-        } else if (data.cutoffBudget.isPastCutoff) {
-          budgetText = `Past ${formatHHMM(state.settings.cutoffTime || '16:00')} prep cutoff — work prep, commute & 6 PM–6 AM shift`;
-          isTight = true;
-        } else if (data.cutoffBudget.fitsAllBeforeCutoff) {
-          budgetText = `${data.pendingCount} task${data.pendingCount === 1 ? '' : 's'} (${formatDurationMinutes(data.cutoffBudget.totalRemainingMinutes)}) fit inside ${formatDurationMinutes(data.cutoffBudget.availableMinutesBeforeCutoff)} before ${formatHHMM(state.settings.cutoffTime || '16:00')} prep`;
-        } else {
-          budgetText = `${formatDurationMinutes(data.cutoffBudget.totalRemainingMinutes)} left exceeds ${formatDurationMinutes(data.cutoffBudget.availableMinutesBeforeCutoff)} before ${formatHHMM(state.settings.cutoffTime || '16:00')} — use 5m MVW`;
-          isTight = true;
-        }
-      } else {
-        budgetText =
-          data.pendingCount === 0
-            ? 'All Day Off goals complete!'
-            : `${data.pendingCount} Day Off task${data.pendingCount === 1 ? '' : 's'} · ${formatDurationMinutes(data.remainingMinutes)} scheduled today`;
-      }
-      el.cdBudgetPill.textContent = budgetText;
-      el.cdBudgetPill.classList.toggle('is-tight', isTight);
-    }
-    if (el.cdAnchorsHeading) {
-      el.cdAnchorsHeading.textContent =
-        cycle.dayType === 'shift' ? 'Shift Day Anchors (7 AM → 6 PM)' : 'Day Off Schedule';
-    }
-  }
-
-  if (data.pendingCount === 0 || !data.nextTask) {
-    el.cdHeroCard.classList.add('hidden');
-    el.cdQueueSection.classList.add('hidden');
-    el.cdAllDoneCard.classList.remove('hidden');
-    el.cdResetClock.textContent = data.rolloverHms.formatted;
-    if (needsRebuild) {
-      el.cdAllDoneSub.textContent =
-        data.totalCount > 0
-          ? `All ${data.totalCount} goals handled (${data.completedCount} wins, ${data.skippedCount} skipped). Next cycle starts at 6:00 AM.`
-          : 'No goals queued for today. Add a goal or switch tabs anytime.';
-    }
-  } else {
-    const hero = data.nextTask;
-    el.cdHeroCard.classList.remove('hidden');
-    el.cdAllDoneCard.classList.add('hidden');
-    el.cdHeroCard.classList.toggle('is-urgent', hero.isUrgent);
-
-    el.cdHeroH.textContent = hero.hms.hh;
-    el.cdHeroM.textContent = hero.hms.mm;
-    el.cdHeroS.textContent = hero.hms.ss;
-    el.cdHeroWindowBar.style.width = `${Math.round(hero.progressRatio * 100)}%`;
-
-    if (needsRebuild) {
-      el.cdHeroCard.dataset.goalId = hero.goalId;
-      el.cdHeroRank.textContent = `Next Up · 1 of ${data.pendingCount}`;
-      el.cdHeroTag.textContent = hero.tag;
-      el.cdHeroTag.className = `task-tag tone-${getCategoryTone(hero.tag)}`;
-      el.cdHeroState.textContent = hero.statusBadge;
-      el.cdHeroState.className = `cd-state-pill${hero.state === 'live' ? ' is-live' : ''}${hero.isUrgent && hero.state !== 'live' ? ' is-overdue' : ''}`;
-      el.cdHeroTitle.textContent = hero.title;
-      el.cdHeroWindow.textContent = `${hero.windowLabel} · ${hero.targetMinutes}m target${hero.isMvw ? ' (MVW)' : ''}`;
-      el.cdHeroClockLabel.textContent = hero.countdownLabel;
-      el.cdHeroFit.textContent = hero.fitMessage;
-      el.cdHeroFit.classList.toggle('is-tight', !hero.fitsInWindow);
-
-      const rest = data.queue.slice(1);
-      el.cdQueueSection.classList.toggle('hidden', rest.length === 0);
-      el.cdQueueCount.textContent = `${rest.length} later`;
-      el.cdQueueList.innerHTML = '';
-
-      rest.forEach((item, idx) => {
-        const card = document.createElement('article');
-        card.className = `cd-queue-card${item.isUrgent ? ' is-urgent' : ''}`;
-        card.innerHTML = `
-          <div class="cd-queue-top">
-            <div class="cd-queue-info">
-              <div class="cd-queue-title-row">
-                <span class="cd-queue-rank">#${idx + 2}</span>
-                <span class="task-tag tone-${getCategoryTone(item.tag)}">${escapeHtml(item.tag)}</span>
-                <span class="cd-state-pill${item.state === 'live' ? ' is-live' : ''}${item.isUrgent && item.state !== 'live' ? ' is-overdue' : ''}">${escapeHtml(item.statusBadge)}</span>
-              </div>
-              <h4 class="cd-queue-title">${escapeHtml(item.title)}</h4>
-              <p class="cd-queue-sub">${escapeHtml(item.windowLabel)} · ${item.targetMinutes}m target</p>
-            </div>
-            <div class="cd-queue-timer">
-              <span class="cd-queue-timer-label">${escapeHtml(item.countdownLabel)}</span>
-              <span class="cd-queue-clock" data-queue-cd="${escapeHtml(item.goalId)}">${item.hms.formatted}</span>
-            </div>
-          </div>
-          <div class="cd-queue-actions">
-            <span class="cd-fit-note${item.fitsInWindow ? '' : ' is-tight'}">${escapeHtml(item.fitMessage)}</span>
-            <div class="cd-queue-btns">
-              <button type="button" class="cd-mini-btn" data-cd-action="focus" data-goal-id="${escapeHtml(item.goalId)}">Focus</button>
-              <button type="button" class="cd-mini-btn is-done" data-cd-action="done" data-goal-id="${escapeHtml(item.goalId)}">Done ✓</button>
-            </div>
-          </div>
-        `;
-        el.cdQueueList.appendChild(card);
-      });
-    } else {
-      for (const item of data.queue.slice(1)) {
-        const clockEl = el.cdQueueList.querySelector(`[data-queue-cd="${CSS.escape(item.goalId)}"]`);
-        if (clockEl) {
-          clockEl.textContent = item.hms.formatted;
-        }
-      }
-    }
-  }
-
-  if (needsRebuild) {
-    el.cdAnchorsGrid.innerHTML = '';
-    for (const anchor of data.anchors) {
-      const tile = document.createElement('div');
-      tile.className = `cd-anchor-tile${anchor.passed ? ' is-passed' : ''}`;
-      tile.innerHTML = `
-        <div class="cd-anchor-top">
-          <span>${escapeHtml(anchor.label)}</span>
-          <span>${escapeHtml(anchor.time)}</span>
-        </div>
-        <span class="cd-anchor-clock" data-anchor-cd="${escapeHtml(anchor.id)}">${anchor.passed ? 'Passed' : anchor.hms.formatted}</span>
-      `;
-      el.cdAnchorsGrid.appendChild(tile);
-    }
-  } else {
-    for (const anchor of data.anchors) {
-      const anchorEl = el.cdAnchorsGrid.querySelector(`[data-anchor-cd="${CSS.escape(anchor.id)}"]`);
-      if (anchorEl) {
-        anchorEl.textContent = anchor.passed ? 'Passed' : anchor.hms.formatted;
-      }
-    }
-  }
-}
-
 function renderFocusView(cycle, streak) {
-  renderCountdownAndAlerts(cycle);
+  renderCutoffAlerts(cycle);
   const { goal, pending, index } = getActiveFocusGoal(cycle);
   if (!goal) {
     el.focusCardContainer.classList.add('hidden');
@@ -1187,7 +869,6 @@ function renderAll() {
 
   renderHeader(cycle, streak);
   renderFocusView(cycle, streak);
-  renderCountdownView(cycle, true);
   renderRoutineView(cycle);
   renderGoalsView(cycle);
   renderSettingsView(cycle);
@@ -1201,9 +882,6 @@ function switchView(viewName) {
   }
   for (const btn of el.navButtons) {
     btn.classList.toggle('is-active', btn.dataset.view === viewName);
-  }
-  if (viewName === 'countdown') {
-    renderCountdownView(getCycle(), true);
   }
 }
 
@@ -1311,8 +989,6 @@ function openGoalModal(goal = null, defaultList = activeGoalsTab || getCycle().d
     el.goalMinutesInput.value = String(goal.baseMinutes);
     el.goalTagInput.value = goal.tag;
     el.goalMvwInput.value = goal.mvwNote;
-    if (el.goalStartInput) el.goalStartInput.value = goal.scheduledStart || '';
-    if (el.goalEndInput) el.goalEndInput.value = goal.scheduledEnd || '';
   } else {
     el.goalModalTitle.textContent = 'Add Daily Goal';
     el.goalEditId.value = '';
@@ -1322,8 +998,6 @@ function openGoalModal(goal = null, defaultList = activeGoalsTab || getCycle().d
     el.goalMinutesInput.value = defaultList === 'shift' ? '15' : '30';
     el.goalTagInput.value = '';
     el.goalMvwInput.value = '';
-    if (el.goalStartInput) el.goalStartInput.value = '';
-    if (el.goalEndInput) el.goalEndInput.value = '';
   }
   el.goalModal.classList.remove('hidden');
   el.goalTitleInput.focus();
@@ -1516,178 +1190,6 @@ function restoreMissedStreak() {
   showToast(`Flame restored to ${updated.currentStreak} days!`);
 }
 
-// --- 8-Day Shift Wrapped Story Modal (5 Slides) ---
-function renderWrappedSlide() {
-  const cycle = getCycle();
-  const wrapped = computeEightDayWrapped(state, cycle.effectiveDateKey);
-
-  el.wrappedProgressBars.innerHTML = '';
-  for (let i = 0; i < 5; i += 1) {
-    const bar = document.createElement('button');
-    bar.type = 'button';
-    bar.className = `wrapped-bar-btn${i < activeWrappedSlide ? ' is-passed' : ''}${i === activeWrappedSlide ? ' is-active' : ''}`;
-    bar.setAttribute('aria-label', `Wrapped slide ${i + 1}`);
-    bar.addEventListener('click', () => {
-      activeWrappedSlide = i;
-      renderWrappedSlide();
-    });
-    el.wrappedProgressBars.appendChild(bar);
-  }
-
-  el.wrappedStepLabel.textContent = `${activeWrappedSlide + 1} / 5`;
-  el.wrappedPrevBtn.disabled = activeWrappedSlide === 0;
-  el.wrappedNextBtn.textContent = activeWrappedSlide === 4 ? 'Done ✓' : 'Next ›';
-  el.wrappedStage.dataset.slide = String(activeWrappedSlide);
-
-  if (activeWrappedSlide === 0) {
-    const maxDayWins = Math.max(1, ...wrapped.days.map((d) => d.wins || 0));
-    const barsHtml = wrapped.days
-      .map((d) => {
-        const pct = d.wins > 0 ? Math.max(22, Math.round((d.wins / maxDayWins) * 100)) : 10;
-        const typeCls = d.dayType === 'shift' ? 'is-shift' : 'is-off';
-        return `
-          <div class="wrapped-day-col ${typeCls}" title="${escapeHtml(d.shortDate)}: ${d.wins} wins">
-            <div class="wrapped-bar-track">
-              <div class="wrapped-bar-fill${d.wins > 0 ? ' is-active' : ''}" style="height:${pct}%"></div>
-            </div>
-            <span class="wrapped-day-code">${escapeHtml(d.phaseTag)}</span>
-          </div>`;
-      })
-      .join('');
-
-    el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">1 · 8-Day Cycle Snapshot</p>
-      <h3 class="wrapped-persona-title">${escapeHtml(wrapped.persona.title)}</h3>
-      <p class="wrapped-hero-stat">${wrapped.activeDays}/8 <span style="font-size:1.05rem;font-weight:700;color:var(--muted);">days · ${wrapped.consistencyPct}%</span></p>
-      <div class="wrapped-day-bars">${barsHtml}</div>
-      <div class="wrapped-stat-pills">
-        <span class="queue-pill">${wrapped.totalWins} Wins</span>
-        <span class="queue-pill">${wrapped.fullWins} Full</span>
-        <span class="queue-pill">${wrapped.mvwWins} MVW</span>
-      </div>
-    `;
-  } else if (activeWrappedSlide === 1) {
-    const peakHtml = wrapped.peakDay
-      ? `<strong>Peak Day:</strong> ${escapeHtml(wrapped.peakDay.weekday)}, ${escapeHtml(wrapped.peakDay.shortDate)} (${escapeHtml(wrapped.peakDay.phaseTag)}) — ${wrapped.peakDay.wins} wins · ${escapeHtml(formatDurationMinutes(wrapped.peakDay.minutes))}`
-      : 'No peak day yet — log your first win today to claim the crown.';
-
-    el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">2 · 4-On Shift vs 4-Off Battle</p>
-      <div class="wrapped-split-grid">
-        <div class="wrapped-split-card is-shift">
-          <span>4-On Night Shifts</span>
-          <strong>${wrapped.shiftStats.wins} wins</strong>
-          <small>${wrapped.shiftStats.activeDays}/${wrapped.shiftStats.totalDays} days · ${escapeHtml(formatDurationMinutes(wrapped.shiftStats.minutes))}</small>
-        </div>
-        <div class="wrapped-split-card is-off">
-          <span>4-Off Recovery Days</span>
-          <strong>${wrapped.offStats.wins} wins</strong>
-          <small>${wrapped.offStats.activeDays}/${wrapped.offStats.totalDays} days · ${escapeHtml(formatDurationMinutes(wrapped.offStats.minutes))}</small>
-        </div>
-      </div>
-      <div class="wrapped-peak-banner">${peakHtml}</div>
-      <p class="wrapped-sub">Shift Days protect consistency before 4 PM; Days Off drive deep Security+ &amp; HTB growth.</p>
-    `;
-  } else if (activeWrappedSlide === 2) {
-    const pillarsHtml = wrapped.pillars
-      .map(
-        (p) => `
-        <div class="wrapped-cat-row">
-          <div class="wrapped-cat-meta">
-            <span>${escapeHtml(p.name)}</span>
-            <span>${escapeHtml(formatDurationMinutes(p.minutes))} (${p.wins} win${p.wins === 1 ? '' : 's'})</span>
-          </div>
-          <div class="wrapped-cat-track">
-            <div class="wrapped-cat-fill" style="width:${p.minutes > 0 ? Math.max(10, p.percent) : 4}%"></div>
-          </div>
-        </div>`
-      )
-      .join('');
-
-    el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">3 · Core Tracks &amp; Security+ Goal</p>
-      <p class="wrapped-hero-stat">${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
-      <span class="wrapped-exam-pill">Security+ Jan Target · ${wrapped.daysToSecPlusJan} days left</span>
-      <div class="wrapped-cat-list">${pillarsHtml}</div>
-    `;
-  } else if (activeWrappedSlide === 3) {
-    const skipTitle = wrapped.topSkipReason
-      ? `${escapeHtml(wrapped.topSkipReason.reason)} (${wrapped.topSkipReason.count}x)`
-      : 'Zero full skips logged';
-
-    el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">4 · Grit, Skips &amp; Next-Cycle Move</p>
-      <p class="wrapped-hero-stat">${wrapped.mvwWins} <span style="font-size:1.05rem;font-weight:700;color:var(--muted);">MVW saves</span></p>
-      <div class="wrapped-insight-box">
-        <strong>#1 Blocker: ${skipTitle}</strong>
-        <p class="wrapped-sub">${escapeHtml(wrapped.coachingTip)}</p>
-      </div>
-      <div class="wrapped-stat-pills">
-        <span class="queue-pill">${wrapped.savedDays} Streak Save${wrapped.savedDays === 1 ? '' : 's'} used</span>
-        <span class="queue-pill">${wrapped.skippedCount} Skipped</span>
-      </div>
-    `;
-  } else {
-    el.wrappedStage.innerHTML = `
-      <p class="wrapped-eyebrow">5 · Your 8-Day Summary Card</p>
-      <div class="wrapped-collector-card">
-        <div class="wrapped-collector-row">
-          <div>
-            <h3 class="wrapped-persona-title">${escapeHtml(wrapped.persona.title)}</h3>
-            <p class="wrapped-sub">${wrapped.activeDays}/8 Active · ${wrapped.totalWins} Wins · ${escapeHtml(formatDurationMinutes(wrapped.totalMinutes))}</p>
-          </div>
-          <span class="wrapped-grade-pill">${escapeHtml(wrapped.grade)}</span>
-        </div>
-        <div class="wrapped-collector-pet">
-          <div class="pet-avatar-btn" style="pointer-events:none;">${getPetSvg(wrapped.pet.stage, wrapped.flame.flameColor)}</div>
-          <div>
-            <strong style="color:${wrapped.flame.flameColor}">${wrapped.streakDays}d ${escapeHtml(wrapped.flame.label)}</strong>
-            <p class="wrapped-sub">${escapeHtml(wrapped.petName)} · ${escapeHtml(wrapped.pet.name)}</p>
-          </div>
-        </div>
-      </div>
-      <p class="wrapped-sub">Tap <strong>Copy Summary for Discord</strong> below to share your 8-day run.</p>
-    `;
-  }
-}
-
-function openWrappedModal() {
-  activeWrappedSlide = 0;
-  renderWrappedSlide();
-  el.wrappedModal.classList.remove('hidden');
-}
-
-function closeWrappedModal() {
-  el.wrappedModal.classList.add('hidden');
-}
-
-async function copyWrappedSummary() {
-  const cycle = getCycle();
-  const wrapped = computeEightDayWrapped(state, cycle.effectiveDateKey);
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(wrapped.shareText);
-      showToast('8-Day Wrapped copied for Discord!');
-      return;
-    }
-  } catch {
-    // Fallback below
-  }
-  const area = document.createElement('textarea');
-  area.value = wrapped.shareText;
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.appendChild(area);
-  area.select();
-  try {
-    document.execCommand('copy');
-    showToast('8-Day Wrapped copied for Discord!');
-  } catch {
-    showToast('Copy unavailable in this browser.');
-  }
-  area.remove();
-}
-
 // --- Routine Block CRUD Modal ---
 function openRoutineModal(block = null, defaultList = activeRoutineTab || getCycle().dayType) {
   if (block) {
@@ -1772,8 +1274,6 @@ function handleGoalFormSubmit(event) {
   const tag = el.goalTagInput.value.trim() || 'Focus';
   const mvwNote =
     el.goalMvwInput.value.trim() || 'Do just 5 minutes to keep your momentum alive.';
-  const scheduledStart = el.goalStartInput?.value || null;
-  const scheduledEnd = el.goalEndInput?.value || null;
   const editId = el.goalEditId.value;
 
   if (editId) {
@@ -1784,8 +1284,6 @@ function handleGoalFormSubmit(event) {
       target.baseMinutes = baseMinutes;
       target.tag = tag;
       target.mvwNote = mvwNote;
-      target.scheduledStart = scheduledStart;
-      target.scheduledEnd = scheduledEnd;
     }
     showToast('Goal updated.');
   } else {
@@ -1794,8 +1292,6 @@ function handleGoalFormSubmit(event) {
       title,
       baseMinutes,
       tag,
-      scheduledStart,
-      scheduledEnd,
       mvwNote
     };
     state.goals[listType].push(newGoal);
@@ -1876,89 +1372,6 @@ function bindEvents() {
       setThemeColor(btn.dataset.themeOption, true);
     });
   });
-
-  el.openWrappedBtn.addEventListener('click', openWrappedModal);
-  if (el.openCountdownViewBtn) {
-    el.openCountdownViewBtn.addEventListener('click', () => switchView('countdown'));
-  }
-  if (el.cdOpenWrappedBtn) {
-    el.cdOpenWrappedBtn.addEventListener('click', openWrappedModal);
-  }
-  if (el.cdDoneWrappedBtn) {
-    el.cdDoneWrappedBtn.addEventListener('click', openWrappedModal);
-  }
-  if (el.cdDoneAddGoalBtn) {
-    el.cdDoneAddGoalBtn.addEventListener('click', () => openGoalModal());
-  }
-  if (el.cdHeroFocusBtn) {
-    el.cdHeroFocusBtn.addEventListener('click', () => {
-      const id = el.cdHeroCard?.dataset.goalId;
-      if (id) focusGoalById(id, false);
-    });
-  }
-  if (el.cdHeroDoneBtn) {
-    el.cdHeroDoneBtn.addEventListener('click', () => {
-      const id = el.cdHeroCard?.dataset.goalId;
-      if (id) completeGoal(id, 'Cleared from Countdown');
-    });
-  }
-  if (el.cdHeroMvwBtn) {
-    el.cdHeroMvwBtn.addEventListener('click', () => {
-      const id = el.cdHeroCard?.dataset.goalId;
-      if (id) focusGoalById(id, true);
-    });
-  }
-  if (el.cdHeroSkipBtn) {
-    el.cdHeroSkipBtn.addEventListener('click', () => {
-      const id = el.cdHeroCard?.dataset.goalId;
-      if (id) openSkipModal(id);
-    });
-  }
-  for (const pill of el.cdDayModePills) {
-    pill.addEventListener('click', () => {
-      const nextMode = pill.dataset.cdOverride;
-      if (!nextMode) return;
-      state.settings.dayOverride = nextMode;
-      activeRoutineTab = getCycle().dayType;
-      activeGoalsTab = getCycle().dayType;
-      selectedFocusIndex = 0;
-      saveState(state);
-      renderAll();
-      syncTimerToActiveGoal(true);
-    });
-  }
-  if (el.cdQueueList) {
-    el.cdQueueList.addEventListener('click', (event) => {
-      const btn = event.target.closest('[data-cd-action]');
-      if (!btn) return;
-      const goalId = btn.dataset.goalId;
-      if (!goalId) return;
-      if (btn.dataset.cdAction === 'focus') {
-        focusGoalById(goalId, false);
-      } else if (btn.dataset.cdAction === 'done') {
-        completeGoal(goalId, 'Cleared from Countdown');
-      }
-    });
-  }
-  el.closeWrappedBtn.addEventListener('click', closeWrappedModal);
-  el.wrappedModal.addEventListener('click', (event) => {
-    if (event.target === el.wrappedModal) closeWrappedModal();
-  });
-  el.wrappedPrevBtn.addEventListener('click', () => {
-    if (activeWrappedSlide > 0) {
-      activeWrappedSlide -= 1;
-      renderWrappedSlide();
-    }
-  });
-  el.wrappedNextBtn.addEventListener('click', () => {
-    if (activeWrappedSlide < 4) {
-      activeWrappedSlide += 1;
-      renderWrappedSlide();
-    } else {
-      closeWrappedModal();
-    }
-  });
-  el.copyWrappedBtn.addEventListener('click', copyWrappedSummary);
 
   el.dismissUnfinishedBtn.addEventListener('click', () => {
     dismissedCutoffDateKey = getCycle().effectiveDateKey;
@@ -2262,7 +1675,7 @@ function bindEvents() {
   el.cutoffReminderInput.addEventListener('change', () => {
     state.settings.cutoffReminderTime = el.cutoffReminderInput.value || '15:30';
     saveState(state);
-    renderCountdownAndAlerts(getCycle());
+    renderCutoffAlerts(getCycle());
   });
 
   el.soundEnabledToggle.addEventListener('change', () => {
@@ -2298,7 +1711,7 @@ function bindEvents() {
     forcedCutoffPreview = true;
     dismissedCutoffDateKey = null;
     switchView('focus');
-    renderCountdownAndAlerts(cycle);
+    renderCutoffAlerts(cycle);
     const preview = pending.slice(0, 2).map((g) => g.title).join(', ');
     if (getNotificationPermission() === 'granted') {
       sendBrowserNotification(
@@ -2369,7 +1782,7 @@ function startNudgeChecker() {
     const cycle = getCycle();
     const streak = calculateStreak(state.dailyHistory, cycle.effectiveDateKey, state.bestStreak);
     renderHeader(cycle, streak);
-    renderCountdownAndAlerts(cycle);
+    renderCutoffAlerts(cycle);
     if (activeView === 'routine') {
       renderRoutineView(cycle);
     }
@@ -2393,16 +1806,6 @@ function startNudgeChecker() {
       );
     }
   }, 30000);
-}
-
-function startLiveCountdownTicker() {
-  setInterval(() => {
-    const cycle = getCycle();
-    renderCountdownAndAlerts(cycle, false);
-    if (activeView === 'countdown') {
-      renderCountdownView(cycle, false);
-    }
-  }, 1000);
 }
 
 function registerServiceWorker() {
@@ -2437,7 +1840,6 @@ function boot() {
     syncTimerToActiveGoal(true);
   }
 
-  startLiveCountdownTicker();
   startNudgeChecker();
   registerServiceWorker();
 }
