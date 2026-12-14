@@ -105,10 +105,13 @@
       <section id="view-focus" class="view-panel is-active" aria-labelledby="nav-focus">
         <!-- Live Shift Countdown & 8-Day Wrapped Trigger -->
         <div class="countdown-banner" id="countdown-banner">
-          <div class="countdown-left">
-            <span class="countdown-badge" id="countdown-phase-badge">Pre-4 PM</span>
-            <span class="countdown-text" id="countdown-text">Loading shift timer...</span>
-          </div>
+          <button type="button" class="countdown-teaser-btn" id="open-countdown-view-btn" aria-label="Open detailed daily countdowns">
+            <div class="countdown-teaser-top">
+              <span class="countdown-badge" id="countdown-phase-badge">UP NEXT</span>
+              <span class="countdown-open-hint">Countdown ›</span>
+            </div>
+            <span class="countdown-text" id="countdown-text">Loading next task...</span>
+          </button>
           <button type="button" class="wrapped-trigger-btn" id="open-wrapped-btn">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15 9 22 9 16.5 13.5 18.5 21 12 16.5 5.5 21 7.5 13.5 2 9 9 9 12 2"/></svg>
             <span>8-Day Wrapped</span>
@@ -216,6 +219,105 @@
             <button type="button" class="btn btn-ghost" id="done-manage-goals-btn">Review Today's Goals</button>
           </div>
         </div>
+      </section>
+
+      <!-- TAB 2: DEDICATED DAILY COUNTDOWN VIEW -->
+      <section id="view-countdown" class="view-panel" aria-labelledby="nav-countdown">
+        <div class="cd-overview-card">
+          <div class="cd-overview-head">
+            <div>
+              <h2 class="card-title">Daily Countdown</h2>
+              <p class="cd-progress-meta"><strong id="cd-progress-label">0 of 0 cleared</strong> · <span class="muted-text" id="cd-remaining-meta">0m focus left</span></p>
+            </div>
+            <span class="cd-live-clock" id="cd-live-clock">--:--:--</span>
+          </div>
+          <div class="cd-progress-track">
+            <div class="cd-progress-fill" id="cd-progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Hero Spotlight for Single Next Task -->
+        <article class="cd-hero-card" id="cd-hero-card">
+          <div class="cd-hero-meta">
+            <span class="queue-pill" id="cd-hero-rank">Next Up · 1 of 4</span>
+            <div class="cd-hero-pills">
+              <span class="task-tag" id="cd-hero-tag">Calisthenics</span>
+              <span class="cd-state-pill" id="cd-hero-state">Upcoming</span>
+            </div>
+          </div>
+
+          <h2 class="cd-hero-title" id="cd-hero-title">Loading task...</h2>
+          <p class="cd-hero-window" id="cd-hero-window">Today's window</p>
+
+          <div class="cd-clock-block">
+            <span class="cd-clock-label" id="cd-hero-clock-label">Starts in</span>
+            <div class="cd-clock-grid" role="timer" aria-live="off">
+              <div class="cd-digit-box">
+                <span class="cd-digit-value" id="cd-hero-h">00</span>
+                <span class="cd-digit-unit">HRS</span>
+              </div>
+              <div class="cd-digit-box">
+                <span class="cd-digit-value" id="cd-hero-m">00</span>
+                <span class="cd-digit-unit">MIN</span>
+              </div>
+              <div class="cd-digit-box">
+                <span class="cd-digit-value" id="cd-hero-s">00</span>
+                <span class="cd-digit-unit">SEC</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="cd-window-progress">
+            <div class="cd-window-track">
+              <div class="cd-window-fill" id="cd-hero-window-bar"></div>
+            </div>
+            <p class="cd-fit-note" id="cd-hero-fit">Fits scheduled window</p>
+          </div>
+
+          <div class="cd-hero-actions">
+            <button type="button" class="btn btn-primary" id="cd-hero-focus-btn">Focus Now</button>
+            <button type="button" class="btn btn-success" id="cd-hero-done-btn">Mark Done</button>
+            <button type="button" class="btn btn-warning-outline" id="cd-hero-mvw-btn">5m MVW</button>
+          </div>
+        </article>
+
+        <!-- All Tasks Cleared Victory Card -->
+        <div class="cd-all-done-card hidden" id="cd-all-done-card">
+          <div class="done-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <h2>All Tasks Completed Today!</h2>
+          <p class="muted-text" id="cd-all-done-sub">Every countdown for this shift cycle day is cleared. Recover well.</p>
+          <div class="cd-reset-box">
+            <span class="cd-clock-label">Next 6:00 AM Reset</span>
+            <span class="cd-reset-clock" id="cd-reset-clock">00:00:00</span>
+          </div>
+          <div class="done-actions">
+            <button type="button" class="btn btn-primary" id="cd-done-wrapped-btn">View 8-Day Wrapped</button>
+            <button type="button" class="btn btn-ghost" id="cd-done-add-goal-btn">+ Add Bonus Goal</button>
+          </div>
+        </div>
+
+        <!-- Remaining Pending Task Queue Cards (#2, #3...) -->
+        <section class="cd-queue-section" id="cd-queue-section" aria-label="Remaining daily task countdowns">
+          <div class="cd-section-head">
+            <h3 class="sub-heading">Up Next — Remaining Tasks</h3>
+            <span class="queue-pill" id="cd-queue-count">0 later</span>
+          </div>
+          <div class="cd-queue-list" id="cd-queue-list"></div>
+        </section>
+
+        <!-- Shift Anchors Radar -->
+        <section class="cd-anchors-card" aria-label="Shift schedule radar">
+          <div class="cd-section-head">
+            <h3 class="sub-heading">Shift Schedule Radar</h3>
+            <button type="button" class="wrapped-trigger-btn" id="cd-open-wrapped-btn">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15 9 22 9 16.5 13.5 18.5 21 12 16.5 5.5 21 7.5 13.5 2 9 9 9 12 2"/></svg>
+              <span>8-Day Wrapped</span>
+            </button>
+          </div>
+          <div class="cd-anchors-grid" id="cd-anchors-grid"></div>
+        </section>
       </section>
 
       <!-- TAB 2: DAILY ROUTINE VIEW -->
@@ -399,6 +501,12 @@
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
         </span>
         <span class="nav-label">Focus</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-countdown" data-view="countdown">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h14"/><path d="M5 22h14"/><path d="M7 2v4.5a5 5 0 0 0 2.2 4.1L12 12l2.8-1.4A5 5 0 0 0 17 6.5V2"/><path d="M7 22v-4.5a5 5 0 0 1 2.2-4.1L12 12l2.8 1.4a5 5 0 0 1 2.2 4.1V22"/></svg>
+        </span>
+        <span class="nav-label">Countdown</span>
       </button>
       <button type="button" class="nav-btn" id="nav-routine" data-view="routine">
         <span class="nav-icon" aria-hidden="true">

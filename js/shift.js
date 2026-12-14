@@ -579,13 +579,15 @@ export function getShiftCountdownStatus(
     const rollover = getTimeUntilShiftRollover(now);
     const linkedBlock =
       hasGoal && Array.isArray(routineBlocks)
-        ? routineBlocks.find((b) => b && b.linkedGoalId === activeGoal.id && b.start && b.end)
+        ? routineBlocks.find((b) => b && b.linkedGoalId === activeGoal.id && (b.startTime || b.start) && (b.endTime || b.end))
         : null;
 
     if (hasGoal && pendingCount > 0 && linkedBlock) {
-      const startMin = parseHHMMToMinutes(linkedBlock.start);
-      const endMin = parseHHMMToMinutes(linkedBlock.end);
-      if (endMin !== null && isTimeInRange(nowMinutes, linkedBlock.start, linkedBlock.end)) {
+      const bStart = linkedBlock.startTime || linkedBlock.start;
+      const bEnd = linkedBlock.endTime || linkedBlock.end;
+      const startMin = parseHHMMToMinutes(bStart);
+      const endMin = parseHHMMToMinutes(bEnd);
+      if (endMin !== null && isTimeInRange(nowMinutes, bStart, bEnd)) {
         const slotLeft = minutesUntil(nowMinutes, endMin);
         const fitsSlot = durMinutes <= slotLeft;
         return {
@@ -602,7 +604,7 @@ export function getShiftCountdownStatus(
         return {
           phase: 'off',
           badge: 'Day Off',
-          text: `${goalLabel} · Slot at ${formatHHMM(linkedBlock.start)} (in ${formatDurationMinutes(untilSlot)})`,
+          text: `${goalLabel} · Slot at ${formatHHMM(bStart)} (in ${formatDurationMinutes(untilSlot)})`,
           isUrgent: false
         };
       }
@@ -959,6 +961,270 @@ const MILESTONE_CELEBRATIONS = {
 export function getMilestoneCelebration(days) {
   const n = Math.floor(Number(days) || 0);
   return MILESTONE_CELEBRATIONS[n] || null;
+}
+
+/**
+ * Formats seconds into zero-padded HH:MM:SS parts for 1-second live countdowns.
+ */
+export function formatHMS(totalSeconds) {
+  const clamped = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(clamped / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const seconds = clamped % 60;
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return {
+    hours,
+    minutes,
+    seconds,
+    hh,
+    mm,
+    ss,
+    formatted: `${hh}:${mm}:${ss}`
+  };
+}
+
+/**
+ * Returns elapsed seconds since 06:00:00 AM of the current effective shift day (0..86399).
+ */
+export function getShiftRelativeSeconds(now = new Date()) {
+  const rawSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const rolloverSec = SHIFT_ROLLOVER_HOUR * 3600;
+  return rawSec >= rolloverSec ? rawSec - rolloverSec : rawSec + (86400 - rolloverSec);
+}
+
+/**
+ * Converts HH:MM into seconds since 06:00:00 AM of the effective shift day.
+ */
+export function hhmmToShiftRelativeSeconds(hhmm, isEndOfDay = false) {
+  const mins = parseHHMMToMinutes(hhmm);
+  if (mins === null) return null;
+  const rawSec = mins * 60;
+  const rolloverSec = SHIFT_ROLLOVER_HOUR * 3600;
+  if (isEndOfDay && rawSec === rolloverSec) return 86400;
+  return rawSec >= rolloverSec ? rawSec - rolloverSec : rawSec + (86400 - rolloverSec);
+}
+
+/**
+ * Builds the detailed, dynamically updating daily countdown queue for every pending goal.
+ * Completed and skipped goals disappear from the active countdown queue immediately.
+ */
+export function computeDailyTaskCountdowns(
+  now = new Date(),
+  settings = {},
+  dayType = 'shift',
+  goals = [],
+  statuses = {},
+  routineBlocks = [],
+  energy = 'normal'
+) {
+  const nowSec = getShiftRelativeSeconds(now);
+  const rolloverSeconds = Math.max(0, 86400 - nowSec);
+
+  const wakeSec = hhmmToShiftRelativeSeconds('14:30') ?? 30600;
+  const cutoffTime = settings.cutoffTime || '16:00';
+  const cutoffSec = hhmmToShiftRelativeSeconds(cutoffTime) ?? 36000;
+  const leaveTime = settings.leaveTime || '17:00';
+  const leaveSec = hhmmToShiftRelativeSeconds(leaveTime) ?? 39600;
+  const shiftStartTime = settings.shiftStartTime || '18:00';
+  const shiftStartSec = hhmmToShiftRelativeSeconds(shiftStartTime) ?? 43200;
+
+  const safeGoals = Array.isArray(goals) ? goals : [];
+  const safeStatuses = statuses || {};
+  const safeBlocks = Array.isArray(routineBlocks) ? routineBlocks : [];
+
+  let completedCount = 0;
+  let skippedCount = 0;
+  const pendingEntries = [];
+
+  safeGoals.forEach((goal, originalIndex) => {
+    if (!goal || !goal.id) return;
+    const entry = safeStatuses[goal.id];
+    const st = entry?.status;
+    if (st === 'done' || st === 'mvw_done') {
+      completedCount += 1;
+      return;
+    }
+    if (st === 'skipped') {
+      skippedCount += 1;
+      return;
+    }
+    pendingEntries.push({ goal, isMvw: st === 'mvw_active', originalIndex });
+  });
+
+  const queue = pendingEntries.map(({ goal, isMvw, originalIndex }) => {
+    const targetMinutes = isMvw ? 5 : scaleDurationByEnergy(goal.baseMinutes, energy);
+    const targetSeconds = targetMinutes * 60;
+    const linkedBlock = safeBlocks.find(
+      (b) => b && b.linkedGoalId === goal.id && (b.startTime || b.start) && (b.endTime || b.end)
+    );
+
+    let state;
+    let statusBadge;
+    let countdownLabel;
+    let countdownSeconds;
+    let windowLabel;
+    let progressRatio;
+    let fitsInWindow;
+    let isUrgent;
+    let sortKey;
+
+    if (linkedBlock) {
+      const bStartStr = linkedBlock.startTime || linkedBlock.start;
+      const bEndStr = linkedBlock.endTime || linkedBlock.end;
+      const slotStartSec = hhmmToShiftRelativeSeconds(bStartStr, false) ?? 0;
+      let slotEndSec = hhmmToShiftRelativeSeconds(bEndStr, true) ?? 86400;
+      if (slotEndSec <= slotStartSec) {
+        slotEndSec = Math.min(86400, slotEndSec + 86400);
+      }
+      windowLabel = formatTimeRange(bStartStr, bEndStr);
+
+      if (nowSec < slotStartSec) {
+        state = 'upcoming';
+        statusBadge = 'Upcoming';
+        countdownLabel = 'Starts in';
+        countdownSeconds = slotStartSec - nowSec;
+        const slotDurationSec = Math.max(60, slotEndSec - slotStartSec);
+        fitsInWindow = targetSeconds <= slotDurationSec;
+        progressRatio = 0;
+        isUrgent = false;
+        sortKey = slotStartSec;
+      } else if (nowSec < slotEndSec) {
+        state = 'live';
+        statusBadge = 'Live Slot';
+        countdownLabel = 'Slot ends in';
+        countdownSeconds = slotEndSec - nowSec;
+        fitsInWindow = targetSeconds <= countdownSeconds;
+        progressRatio = Math.min(1, Math.max(0, (nowSec - slotStartSec) / Math.max(1, slotEndSec - slotStartSec)));
+        isUrgent = !fitsInWindow || countdownSeconds <= 900;
+        sortKey = slotStartSec - 100000;
+      } else {
+        if (dayType === 'shift' && nowSec < cutoffSec) {
+          state = 'overdue_cutoff';
+          statusBadge = 'Overdue';
+          countdownLabel = `Before ${formatHHMM(cutoffTime)} prep`;
+          countdownSeconds = cutoffSec - nowSec;
+        } else {
+          state = 'overdue';
+          statusBadge = 'Overdue';
+          countdownLabel = 'Day reset in';
+          countdownSeconds = rolloverSeconds;
+        }
+        fitsInWindow = targetSeconds <= countdownSeconds;
+        progressRatio = 1;
+        isUrgent = true;
+        sortKey = slotStartSec - 200000;
+      }
+    } else if (dayType === 'shift' && nowSec < cutoffSec) {
+      state = 'before_cutoff';
+      statusBadge = `Pre-${formatHHMM(cutoffTime)}`;
+      countdownLabel = `Until ${formatHHMM(cutoffTime)} prep`;
+      windowLabel = `Finish by ${formatHHMM(cutoffTime)}`;
+      countdownSeconds = cutoffSec - nowSec;
+      fitsInWindow = targetSeconds <= countdownSeconds;
+      progressRatio = nowSec <= wakeSec ? 0 : Math.min(1, (nowSec - wakeSec) / Math.max(1, cutoffSec - wakeSec));
+      isUrgent = !fitsInWindow || countdownSeconds <= 2700;
+      sortKey = cutoffSec - 1 + originalIndex;
+    } else {
+      state = 'day_window';
+      statusBadge = dayType === 'off' ? 'Day Off' : 'Before Reset';
+      countdownLabel = 'Until 6:00 AM reset';
+      windowLabel = 'Complete before 6:00 AM';
+      countdownSeconds = rolloverSeconds;
+      fitsInWindow = targetSeconds <= countdownSeconds;
+      progressRatio = Math.min(1, nowSec / 86400);
+      isUrgent = countdownSeconds <= 3600;
+      sortKey = 86400 + originalIndex;
+    }
+
+    let fitMessage;
+    if (state === 'upcoming') {
+      fitMessage = fitsInWindow
+        ? `Fits scheduled slot (${targetMinutes}m task)`
+        : `Tight slot (${targetMinutes}m task) — 5m MVW ready`;
+    } else if (fitsInWindow) {
+      fitMessage = `Fits remaining window (${targetMinutes}m task)`;
+    } else {
+      fitMessage = `Exceeds remaining window (${targetMinutes}m) — try 5m MVW`;
+    }
+
+    return {
+      goalId: goal.id,
+      title: goal.title,
+      tag: goal.tag || 'Focus',
+      mvwNote: goal.mvwNote || 'Do just 5 minutes to protect your streak.',
+      isMvw,
+      targetMinutes,
+      state,
+      statusBadge,
+      countdownLabel,
+      countdownSeconds,
+      hms: formatHMS(countdownSeconds),
+      windowLabel,
+      progressRatio,
+      fitsInWindow,
+      fitMessage,
+      isUrgent,
+      sortKey,
+      originalIndex
+    };
+  });
+
+  queue.sort((a, b) => a.sortKey - b.sortKey || a.originalIndex - b.originalIndex);
+
+  const remainingMinutes = queue.reduce((sum, item) => sum + item.targetMinutes, 0);
+
+  let rawAnchors;
+  if (dayType === 'shift') {
+    rawAnchors = [
+      { id: 'wake', label: 'Wake', time: formatHHMM('14:30'), targetSec: wakeSec },
+      { id: 'cutoff', label: 'Prep Cutoff', time: formatHHMM(cutoffTime), targetSec: cutoffSec },
+      { id: 'leave', label: 'Leave House', time: formatHHMM(leaveTime), targetSec: leaveSec },
+      { id: 'shift', label: 'Shift Starts', time: formatHHMM(shiftStartTime), targetSec: shiftStartSec },
+      { id: 'reset', label: '6 AM Reset', time: '6:00 AM', targetSec: 86400 }
+    ];
+  } else {
+    rawAnchors = safeBlocks
+      .filter((b) => b && b.linkedGoalId && (b.startTime || b.start))
+      .slice(0, 3)
+      .map((b) => {
+        const startStr = b.startTime || b.start;
+        return {
+          id: b.id,
+          label: b.title,
+          time: formatHHMM(startStr),
+          targetSec: hhmmToShiftRelativeSeconds(startStr, false) ?? 0
+        };
+      });
+    rawAnchors.push({ id: 'reset', label: '6 AM Reset', time: '6:00 AM', targetSec: 86400 });
+  }
+
+  const anchors = rawAnchors.map((a) => {
+    const passed = a.id !== 'reset' && nowSec >= a.targetSec;
+    const remainingSeconds = Math.max(0, a.targetSec - nowSec);
+    return {
+      ...a,
+      passed,
+      remainingSeconds,
+      hms: formatHMS(remainingSeconds)
+    };
+  });
+
+  return {
+    nextTask: queue[0] || null,
+    queue,
+    totalCount: safeGoals.length,
+    completedCount,
+    skippedCount,
+    pendingCount: queue.length,
+    remainingMinutes,
+    allDone: queue.length === 0 && safeGoals.length > 0,
+    rolloverSeconds,
+    rolloverHms: formatHMS(rolloverSeconds),
+    cutoffSeconds: Math.max(0, cutoffSec - nowSec),
+    anchors
+  };
 }
 
 

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   MILESTONE_DAYS,
   calculateStreak,
+  computeDailyTaskCountdowns,
   computeEightDayWrapped,
   findActiveRoutineBlockId,
   formatDateKey,
+  formatHMS,
   getCutoffReminderStatus,
   getEffectiveShiftDate,
   getMilestoneCelebration,
@@ -440,4 +442,66 @@ test('getMilestoneCelebration resolves 3d, 10d, 30d, 100d milestones only', () =
   assert.ok(m3.title.includes('3-Day'));
   assert.equal(m100.flameColor, '#00d4ff');
   assert.ok(m100.title.includes('100-Day'));
+});
+
+test('formatHMS formats seconds into HH:MM:SS cleanly', () => {
+  assert.equal(formatHMS(0).formatted, '00:00:00');
+  const hms = formatHMS(3665);
+  assert.equal(hms.hh, '01');
+  assert.equal(hms.mm, '01');
+  assert.equal(hms.ss, '05');
+  assert.equal(hms.formatted, '01:01:05');
+});
+
+test('computeDailyTaskCountdowns orders tasks, removes finished countdowns, and handles overnight hours', () => {
+  const fresh = createDefaultState(new Date(2026, 11, 14, 14, 0, 0));
+  const shiftGoals = fresh.goals.shift;
+  const shiftRoutine = fresh.routine.shift;
+  const settings = fresh.settings;
+
+  // At 14:40: Calisthenics (14:55) is 15m away; chronological order puts it first
+  const at1440 = new Date(2026, 11, 14, 14, 40, 0);
+  const res1 = computeDailyTaskCountdowns(at1440, settings, 'shift', shiftGoals, {}, shiftRoutine, 'normal');
+  assert.equal(res1.pendingCount, 4);
+  assert.equal(res1.nextTask.goalId, 'shift-calisthenics');
+  assert.equal(res1.nextTask.hms.formatted, '00:15:00');
+  assert.deepEqual(
+    res1.queue.map((q) => q.goalId),
+    ['shift-calisthenics', 'shift-secplus-qs', 'shift-audio-review', 'shift-flashcards']
+  );
+
+  // Completing Calisthenics removes its countdown and promotes Security+ to Hero Spotlight
+  const statusesAfterOne = {
+    'shift-calisthenics': { status: 'done' }
+  };
+  const res2 = computeDailyTaskCountdowns(at1440, settings, 'shift', shiftGoals, statusesAfterOne, shiftRoutine, 'normal');
+  assert.equal(res2.pendingCount, 3);
+  assert.equal(res2.completedCount, 1);
+  assert.equal(res2.nextTask.goalId, 'shift-secplus-qs');
+  assert.equal(res2.queue.some((q) => q.goalId === 'shift-calisthenics'), false);
+
+  // Completing all tasks sets allDone true, empty queue, and live rollover countdown
+  const allStatuses = {
+    'shift-calisthenics': { status: 'done' },
+    'shift-secplus-qs': { status: 'mvw_done' },
+    'shift-audio-review': { status: 'done' },
+    'shift-flashcards': { status: 'done' }
+  };
+  const resDone = computeDailyTaskCountdowns(at1440, settings, 'shift', shiftGoals, allStatuses, shiftRoutine, 'normal');
+  assert.equal(resDone.allDone, true);
+  assert.equal(resDone.nextTask, null);
+  assert.equal(resDone.queue.length, 0);
+  assert.ok(resDone.rolloverSeconds > 0);
+
+  // Overnight at 02:00 AM: 18:00-06:00 flashcards block is still Live with 04:00:00 remaining
+  const at0200 = new Date(2026, 11, 15, 2, 0, 0);
+  const onlyFlashcards = {
+    'shift-calisthenics': { status: 'done' },
+    'shift-secplus-qs': { status: 'done' },
+    'shift-audio-review': { status: 'done' }
+  };
+  const resNight = computeDailyTaskCountdowns(at0200, settings, 'shift', shiftGoals, onlyFlashcards, shiftRoutine, 'normal');
+  assert.equal(resNight.nextTask.goalId, 'shift-flashcards');
+  assert.equal(resNight.nextTask.state, 'live');
+  assert.equal(resNight.nextTask.hms.formatted, '04:00:00');
 });

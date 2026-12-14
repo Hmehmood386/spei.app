@@ -1,9 +1,11 @@
 import {
   ENERGY_MODES,
   calculateStreak,
+  computeDailyTaskCountdowns,
   computeEightDayWrapped,
   findActiveRoutineBlockId,
   formatDurationMinutes,
+  formatHMS,
   formatHHMM,
   formatTimeRange,
   getCutoffReminderStatus,
@@ -46,6 +48,7 @@ let skipModalState = { goalId: null, reason: null };
 let dismissedCutoffDateKey = null;
 let forcedCutoffPreview = false;
 let activeWrappedSlide = 0;
+let lastCountdownSignature = '';
 
 const el = {
   body: document.body,
@@ -68,6 +71,7 @@ const el = {
   themeSwatchButtons: Array.from(document.querySelectorAll('[data-theme-option]')),
   viewPanels: {
     focus: document.getElementById('view-focus'),
+    countdown: document.getElementById('view-countdown'),
     routine: document.getElementById('view-routine'),
     goals: document.getElementById('view-goals'),
     settings: document.getElementById('view-settings')
@@ -76,6 +80,7 @@ const el = {
 
   // Focus view
   countdownBanner: document.getElementById('countdown-banner'),
+  openCountdownViewBtn: document.getElementById('open-countdown-view-btn'),
   countdownPhaseBadge: document.getElementById('countdown-phase-badge'),
   countdownText: document.getElementById('countdown-text'),
   openWrappedBtn: document.getElementById('open-wrapped-btn'),
@@ -111,6 +116,37 @@ const el = {
   doneSummaryPills: document.getElementById('done-summary-pills'),
   doneAddGoalBtn: document.getElementById('done-add-goal-btn'),
   doneManageGoalsBtn: document.getElementById('done-manage-goals-btn'),
+
+  // Dedicated Countdown view
+  cdProgressLabel: document.getElementById('cd-progress-label'),
+  cdRemainingMeta: document.getElementById('cd-remaining-meta'),
+  cdLiveClock: document.getElementById('cd-live-clock'),
+  cdProgressFill: document.getElementById('cd-progress-fill'),
+  cdHeroCard: document.getElementById('cd-hero-card'),
+  cdHeroRank: document.getElementById('cd-hero-rank'),
+  cdHeroTag: document.getElementById('cd-hero-tag'),
+  cdHeroState: document.getElementById('cd-hero-state'),
+  cdHeroTitle: document.getElementById('cd-hero-title'),
+  cdHeroWindow: document.getElementById('cd-hero-window'),
+  cdHeroClockLabel: document.getElementById('cd-hero-clock-label'),
+  cdHeroH: document.getElementById('cd-hero-h'),
+  cdHeroM: document.getElementById('cd-hero-m'),
+  cdHeroS: document.getElementById('cd-hero-s'),
+  cdHeroWindowBar: document.getElementById('cd-hero-window-bar'),
+  cdHeroFit: document.getElementById('cd-hero-fit'),
+  cdHeroFocusBtn: document.getElementById('cd-hero-focus-btn'),
+  cdHeroDoneBtn: document.getElementById('cd-hero-done-btn'),
+  cdHeroMvwBtn: document.getElementById('cd-hero-mvw-btn'),
+  cdAllDoneCard: document.getElementById('cd-all-done-card'),
+  cdAllDoneSub: document.getElementById('cd-all-done-sub'),
+  cdResetClock: document.getElementById('cd-reset-clock'),
+  cdDoneWrappedBtn: document.getElementById('cd-done-wrapped-btn'),
+  cdDoneAddGoalBtn: document.getElementById('cd-done-add-goal-btn'),
+  cdQueueSection: document.getElementById('cd-queue-section'),
+  cdQueueCount: document.getElementById('cd-queue-count'),
+  cdQueueList: document.getElementById('cd-queue-list'),
+  cdOpenWrappedBtn: document.getElementById('cd-open-wrapped-btn'),
+  cdAnchorsGrid: document.getElementById('cd-anchors-grid'),
 
   // Routine view
   routineTabShift: document.getElementById('routine-tab-shift'),
@@ -621,31 +657,41 @@ function renderHeader(cycle, streak) {
   }
 }
 
-function renderCountdownAndAlerts(cycle) {
-  const pending = getPendingGoals(cycle);
-  const now = new Date();
-  const { goal: activeGoal } = getActiveFocusGoal(cycle);
-  const activeGoalSummary = activeGoal
-    ? {
-        id: activeGoal.id,
-        title: activeGoal.title,
-        tag: activeGoal.tag,
-        targetMinutes: getTargetMinutesForGoal(activeGoal, cycle)
-      }
-    : null;
+function getCountdownSnapshot(cycle, now = new Date()) {
+  const dayGoals = state.goals[cycle.dayType] || [];
+  const dayRecord = getDayRecord(cycle.effectiveDateKey);
   const routineBlocks = state.routine?.[cycle.dayType] || [];
-  const status = getShiftCountdownStatus(
+  return computeDailyTaskCountdowns(
     now,
     state.settings,
     cycle.dayType,
-    pending.length,
-    activeGoalSummary,
-    routineBlocks
+    dayGoals,
+    dayRecord.statuses,
+    routineBlocks,
+    state.settings.energy
   );
+}
 
-  el.countdownPhaseBadge.textContent = status.badge;
-  el.countdownText.textContent = status.text;
-  el.countdownBanner.classList.toggle('is-urgent', status.isUrgent);
+function renderCountdownAndAlerts(cycle, checkCutoffNotify = true) {
+  const pending = getPendingGoals(cycle);
+  const now = new Date();
+  const data = getCountdownSnapshot(cycle, now);
+
+  if (data.allDone || !data.nextTask) {
+    el.countdownPhaseBadge.textContent = 'All Clear ✓';
+    el.countdownText.textContent = 'All tasks completed for today!';
+    el.countdownBanner.classList.toggle('is-urgent', false);
+  } else {
+    const task = data.nextTask;
+    el.countdownPhaseBadge.textContent =
+      task.state === 'live'
+        ? `Live Slot · 1/${data.pendingCount}`
+        : `Up Next · 1/${data.pendingCount}`;
+    el.countdownText.textContent = `${task.title} · ${task.hms.formatted}`;
+    el.countdownBanner.classList.toggle('is-urgent', task.isUrgent);
+  }
+
+  if (!checkCutoffNotify) return;
 
   const reminder = getCutoffReminderStatus(now, state.settings, pending, cycle.effectiveDateKey);
   const showBanner =
@@ -670,6 +716,178 @@ function renderCountdownAndAlerts(cycle) {
     state.settings.lastCutoffNotifDate = cycle.effectiveDateKey;
     saveState(state);
     sendBrowserNotification(`Unfinished Goals · ${formatHHMM(state.settings.cutoffTime || '16:00')} Cutoff`, reminder.message);
+  }
+}
+
+function focusGoalById(goalId, startMvw = false) {
+  const cycle = getCycle();
+  if (startMvw) {
+    const dayRecord = getDayRecord(cycle.effectiveDateKey);
+    const existing = dayRecord.statuses[goalId];
+    dayRecord.statuses[goalId] = {
+      status: 'mvw_active',
+      skipReason: existing?.skipReason || null,
+      completedAt: null
+    };
+    saveState(state);
+  }
+
+  const pending = getPendingGoals(cycle);
+  const idx = pending.findIndex((g) => g.id === goalId);
+  if (idx === -1) return;
+
+  if (timer.getSnapshot().running) {
+    timer.pause();
+  }
+  selectedFocusIndex = idx;
+  activeTimerPreset = startMvw ? 'starter' : 'goal';
+  switchView('focus');
+  renderAll();
+  syncTimerToActiveGoal(true);
+  if (startMvw) {
+    timer.start();
+    persistTimerSnapshot(timer.getSnapshot());
+    renderTimerVisuals(timer.getSnapshot());
+    showToast('Switched to 5-min Minimum Viable Win!');
+  }
+}
+
+function renderCountdownView(cycle, forceRebuild = false) {
+  if (!el.cdHeroCard) return;
+  const now = new Date();
+  const data = getCountdownSnapshot(cycle, now);
+
+  if (el.cdLiveClock) {
+    el.cdLiveClock.textContent = now.toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+  const cleared = data.completedCount + data.skippedCount;
+  const ratio = data.totalCount > 0 ? Math.min(1, cleared / data.totalCount) : 0;
+  el.cdProgressLabel.textContent = `${data.completedCount} of ${data.totalCount} cleared`;
+  el.cdRemainingMeta.textContent =
+    data.pendingCount > 0
+      ? `${data.pendingCount} left · ${formatDurationMinutes(data.remainingMinutes)} total`
+      : '0 left · All done!';
+  el.cdProgressFill.style.width = `${Math.round(ratio * 100)}%`;
+
+  const signature = [
+    cycle.effectiveDateKey,
+    cycle.dayType,
+    state.settings.energy,
+    state.settings.cutoffTime,
+    data.completedCount,
+    data.skippedCount,
+    data.queue.map((q) => `${q.goalId}:${q.state}:${q.isMvw}:${q.fitsInWindow}`).join('|'),
+    data.anchors.map((a) => `${a.id}:${a.passed}`).join('|')
+  ].join('::');
+
+  const needsRebuild = forceRebuild || signature !== lastCountdownSignature;
+  lastCountdownSignature = signature;
+
+  if (data.pendingCount === 0 || !data.nextTask) {
+    el.cdHeroCard.classList.add('hidden');
+    el.cdQueueSection.classList.add('hidden');
+    el.cdAllDoneCard.classList.remove('hidden');
+    el.cdResetClock.textContent = data.rolloverHms.formatted;
+    if (needsRebuild) {
+      el.cdAllDoneSub.textContent =
+        data.totalCount > 0
+          ? `All ${data.totalCount} goals handled (${data.completedCount} wins, ${data.skippedCount} skipped). Next cycle starts at 6:00 AM.`
+          : 'No goals queued for today. Add a goal or switch tabs anytime.';
+    }
+  } else {
+    const hero = data.nextTask;
+    el.cdHeroCard.classList.remove('hidden');
+    el.cdAllDoneCard.classList.add('hidden');
+    el.cdHeroCard.classList.toggle('is-urgent', hero.isUrgent);
+
+    el.cdHeroH.textContent = hero.hms.hh;
+    el.cdHeroM.textContent = hero.hms.mm;
+    el.cdHeroS.textContent = hero.hms.ss;
+    el.cdHeroWindowBar.style.width = `${Math.round(hero.progressRatio * 100)}%`;
+
+    if (needsRebuild) {
+      el.cdHeroCard.dataset.goalId = hero.goalId;
+      el.cdHeroRank.textContent = `Next Up · 1 of ${data.pendingCount}`;
+      el.cdHeroTag.textContent = hero.tag;
+      el.cdHeroTag.className = `task-tag tone-${getCategoryTone(hero.tag)}`;
+      el.cdHeroState.textContent = hero.statusBadge;
+      el.cdHeroState.className = `cd-state-pill${hero.state === 'live' ? ' is-live' : ''}${hero.isUrgent && hero.state !== 'live' ? ' is-overdue' : ''}`;
+      el.cdHeroTitle.textContent = hero.title;
+      el.cdHeroWindow.textContent = `${hero.windowLabel} · ${hero.targetMinutes}m target${hero.isMvw ? ' (MVW)' : ''}`;
+      el.cdHeroClockLabel.textContent = hero.countdownLabel;
+      el.cdHeroFit.textContent = hero.fitMessage;
+      el.cdHeroFit.classList.toggle('is-tight', !hero.fitsInWindow);
+
+      const rest = data.queue.slice(1);
+      el.cdQueueSection.classList.toggle('hidden', rest.length === 0);
+      el.cdQueueCount.textContent = `${rest.length} later`;
+      el.cdQueueList.innerHTML = '';
+
+      rest.forEach((item, idx) => {
+        const card = document.createElement('article');
+        card.className = `cd-queue-card${item.isUrgent ? ' is-urgent' : ''}`;
+        card.innerHTML = `
+          <div class="cd-queue-top">
+            <div class="cd-queue-info">
+              <div class="cd-queue-title-row">
+                <span class="cd-queue-rank">#${idx + 2}</span>
+                <span class="task-tag tone-${getCategoryTone(item.tag)}">${escapeHtml(item.tag)}</span>
+                <span class="cd-state-pill${item.state === 'live' ? ' is-live' : ''}${item.isUrgent && item.state !== 'live' ? ' is-overdue' : ''}">${escapeHtml(item.statusBadge)}</span>
+              </div>
+              <h4 class="cd-queue-title">${escapeHtml(item.title)}</h4>
+              <p class="cd-queue-sub">${escapeHtml(item.windowLabel)} · ${item.targetMinutes}m target</p>
+            </div>
+            <div class="cd-queue-timer">
+              <span class="cd-queue-timer-label">${escapeHtml(item.countdownLabel)}</span>
+              <span class="cd-queue-clock" data-queue-cd="${escapeHtml(item.goalId)}">${item.hms.formatted}</span>
+            </div>
+          </div>
+          <div class="cd-queue-actions">
+            <span class="cd-fit-note${item.fitsInWindow ? '' : ' is-tight'}">${escapeHtml(item.fitMessage)}</span>
+            <div class="cd-queue-btns">
+              <button type="button" class="cd-mini-btn" data-cd-action="focus" data-goal-id="${escapeHtml(item.goalId)}">Focus</button>
+              <button type="button" class="cd-mini-btn is-done" data-cd-action="done" data-goal-id="${escapeHtml(item.goalId)}">Done ✓</button>
+            </div>
+          </div>
+        `;
+        el.cdQueueList.appendChild(card);
+      });
+    } else {
+      for (const item of data.queue.slice(1)) {
+        const clockEl = el.cdQueueList.querySelector(`[data-queue-cd="${CSS.escape(item.goalId)}"]`);
+        if (clockEl) {
+          clockEl.textContent = item.hms.formatted;
+        }
+      }
+    }
+  }
+
+  if (needsRebuild) {
+    el.cdAnchorsGrid.innerHTML = '';
+    for (const anchor of data.anchors) {
+      const tile = document.createElement('div');
+      tile.className = `cd-anchor-tile${anchor.passed ? ' is-passed' : ''}`;
+      tile.innerHTML = `
+        <div class="cd-anchor-top">
+          <span>${escapeHtml(anchor.label)}</span>
+          <span>${escapeHtml(anchor.time)}</span>
+        </div>
+        <span class="cd-anchor-clock" data-anchor-cd="${escapeHtml(anchor.id)}">${anchor.passed ? 'Passed' : anchor.hms.formatted}</span>
+      `;
+      el.cdAnchorsGrid.appendChild(tile);
+    }
+  } else {
+    for (const anchor of data.anchors) {
+      const anchorEl = el.cdAnchorsGrid.querySelector(`[data-anchor-cd="${CSS.escape(anchor.id)}"]`);
+      if (anchorEl) {
+        anchorEl.textContent = anchor.passed ? 'Passed' : anchor.hms.formatted;
+      }
+    }
   }
 }
 
@@ -908,6 +1126,7 @@ function renderAll() {
 
   renderHeader(cycle, streak);
   renderFocusView(cycle, streak);
+  renderCountdownView(cycle, true);
   renderRoutineView(cycle);
   renderGoalsView(cycle);
   renderSettingsView(cycle);
@@ -921,6 +1140,9 @@ function switchView(viewName) {
   }
   for (const btn of el.navButtons) {
     btn.classList.toggle('is-active', btn.dataset.view === viewName);
+  }
+  if (viewName === 'countdown') {
+    renderCountdownView(getCycle(), true);
   }
 }
 
@@ -1536,6 +1758,49 @@ function bindEvents() {
   });
 
   el.openWrappedBtn.addEventListener('click', openWrappedModal);
+  if (el.openCountdownViewBtn) {
+    el.openCountdownViewBtn.addEventListener('click', () => switchView('countdown'));
+  }
+  if (el.cdOpenWrappedBtn) {
+    el.cdOpenWrappedBtn.addEventListener('click', openWrappedModal);
+  }
+  if (el.cdDoneWrappedBtn) {
+    el.cdDoneWrappedBtn.addEventListener('click', openWrappedModal);
+  }
+  if (el.cdDoneAddGoalBtn) {
+    el.cdDoneAddGoalBtn.addEventListener('click', () => openGoalModal());
+  }
+  if (el.cdHeroFocusBtn) {
+    el.cdHeroFocusBtn.addEventListener('click', () => {
+      const id = el.cdHeroCard?.dataset.goalId;
+      if (id) focusGoalById(id, false);
+    });
+  }
+  if (el.cdHeroDoneBtn) {
+    el.cdHeroDoneBtn.addEventListener('click', () => {
+      const id = el.cdHeroCard?.dataset.goalId;
+      if (id) completeGoal(id, 'Cleared from Countdown');
+    });
+  }
+  if (el.cdHeroMvwBtn) {
+    el.cdHeroMvwBtn.addEventListener('click', () => {
+      const id = el.cdHeroCard?.dataset.goalId;
+      if (id) focusGoalById(id, true);
+    });
+  }
+  if (el.cdQueueList) {
+    el.cdQueueList.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-cd-action]');
+      if (!btn) return;
+      const goalId = btn.dataset.goalId;
+      if (!goalId) return;
+      if (btn.dataset.cdAction === 'focus') {
+        focusGoalById(goalId, false);
+      } else if (btn.dataset.cdAction === 'done') {
+        completeGoal(goalId, 'Cleared from Countdown');
+      }
+    });
+  }
   el.closeWrappedBtn.addEventListener('click', closeWrappedModal);
   el.wrappedModal.addEventListener('click', (event) => {
     if (event.target === el.wrappedModal) closeWrappedModal();
@@ -1991,6 +2256,16 @@ function startNudgeChecker() {
   }, 30000);
 }
 
+function startLiveCountdownTicker() {
+  setInterval(() => {
+    const cycle = getCycle();
+    renderCountdownAndAlerts(cycle, false);
+    if (activeView === 'countdown') {
+      renderCountdownView(cycle, false);
+    }
+  }, 1000);
+}
+
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -2023,6 +2298,7 @@ function boot() {
     syncTimerToActiveGoal(true);
   }
 
+  startLiveCountdownTicker();
   startNudgeChecker();
   registerServiceWorker();
 }
